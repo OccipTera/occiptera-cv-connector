@@ -1,0 +1,18 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.nupkg
+# Publish output and installers
+artifacts/
+publish/
+*.msi
+*.wixpdb
+# Local settings and secrets: never committed
+.env
+*.pfx
+*.snk
+appsettings.Local.json
