@@ -1,0 +1,27 @@
+# Contributing
+
+The connector is a .NET 10 solution. The design is in the workspace repository, `docs/design/local-compute/` (04 is this program, 02 the API
+it calls, 06 security); the rules for working here are `docs/repositories/occiptera-cv-connector.md`.
+
+## Build and test
+```
+dotnet build -warnaserror
+dotnet test
+```
+Tests need no GPU and no network: the API, the process runner, the GPU probe, the clock and the secret store are interfaces
+(`src/FoundryConnector.Core/Platform`) with fakes in the tests. Tests that need Windows are skipped on Linux.
+
+## Layout
+- `src/FoundryConnector.Core`: no OS specifics. The wire models and the API interface (`Api/`), the platform interfaces (`Platform/`), the `Secret`
+  type for anything that must never be printed or logged (`Security/`), and the work loop, configuration and bundle verification as they arrive.
+- `src/FoundryConnector.Platform`: the Windows and Linux implementations of those interfaces (secret store, process sandbox, GPU probe, paths, power).
+- `src/FoundryConnector.Runtime.Native`: downloads, verifies and unpacks a runtime bundle and starts the worker from it.
+- `src/FoundryConnector.Cli`: the `foundry-connector` executable (commands and the service host).
+- `tests/`: xUnit projects.
+
+## Rules that matter
+- A credential, a run token or a bundle key is a `Secret`, never a `string`: printing it shows `<hidden>`, and reading it (`Reveal()`) is the one place
+  to review. Never put one in a log line, an exception message, a file or an environment variable.
+- Never put a signed link's query string in a log line.
+- The connector knows no workload. It acts on an assignment's role, version, GPUs, limits and the fixed environment names.
+- Warnings are errors. Name tests as sentences.

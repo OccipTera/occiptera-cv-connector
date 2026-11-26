@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>foundry-connector</AssemblyName>
+    <RootNamespace>FoundryConnector.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FoundryConnector.Core\FoundryConnector.Core.csproj" />
+    <ProjectReference Include="..\FoundryConnector.Platform\FoundryConnector.Platform.csproj" />
+    <ProjectReference Include="..\FoundryConnector.Runtime.Native\FoundryConnector.Runtime.Native.csproj" />
+  </ItemGroup>
+</Project>
