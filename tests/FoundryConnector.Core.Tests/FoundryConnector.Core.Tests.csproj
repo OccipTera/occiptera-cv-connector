@@ -17,5 +17,6 @@
     <ProjectReference Include="..\..\src\FoundryConnector.Core\FoundryConnector.Core.csproj" />
     <ProjectReference Include="..\..\src\FoundryConnector.Platform\FoundryConnector.Platform.csproj" />
     <ProjectReference Include="..\..\src\FoundryConnector.Runtime.Native\FoundryConnector.Runtime.Native.csproj" />
+    <ProjectReference Include="..\..\src\FoundryConnector.Cli\FoundryConnector.Cli.csproj" />
   </ItemGroup>
 </Project>
