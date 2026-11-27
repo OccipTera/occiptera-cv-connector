@@ -1,3 +1,5 @@
 * text=auto
 *.sh text eol=lf
 *.ps1 text eol=crlf
+# Signed and encrypted fixtures are compared byte for byte: git must never change a line ending in them.
+tests/**/Fixtures/** -text
