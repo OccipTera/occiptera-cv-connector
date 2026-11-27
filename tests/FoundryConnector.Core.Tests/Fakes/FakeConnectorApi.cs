@@ -32,6 +32,14 @@ public sealed class FakeConnectorApi : IConnectorApi
 
     public Exception? NextAssignmentError { get; set; }
 
+    /// <summary>Every <c>GET /bundles/{role}</c> asked for, in order.</summary>
+    public List<(string Role, string Platform)> BundleRequests { get; } = [];
+
+    /// <summary>The answer per (role, platform); null means "no bundle is published" (HTTP 404).</summary>
+    public Func<string, string, BundleLinks?> BundleAnswer { get; set; } = (_, _) => null;
+
+    public Exception? BundleError { get; set; }
+
     public Task<PairResponse> PairAsync(PairRequest request, CancellationToken cancellationToken)
     {
         Calls.Add(new ApiCall("pair", request));
@@ -76,5 +84,17 @@ public sealed class FakeConnectorApi : IConnectorApi
         Stopped.Add(request);
         SettlementTokenWasCancelled.Add(cancellationToken.IsCancellationRequested);
         return Task.CompletedTask;
+    }
+
+    public Task<BundleLinks?> GetBundleAsync(string role, string platform, CancellationToken cancellationToken)
+    {
+        Calls.Add(new ApiCall("bundle", (role, platform)));
+        BundleRequests.Add((role, platform));
+        if (BundleError is not null)
+        {
+            throw BundleError;
+        }
+
+        return Task.FromResult(BundleAnswer(role, platform));
     }
 }
