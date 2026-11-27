@@ -61,6 +61,26 @@ public sealed class ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretS
             $"/assignments/{attemptId}/stopped", request, auth: true, retry: true, cancellationToken);
     }
 
+    public async Task<BundleLinks?> GetBundleAsync(string role, string platform, CancellationToken cancellationToken)
+    {
+        var response = await SendAsync(
+            HttpMethod.Get, $"/bundles/{role}?platform={Uri.EscapeDataString(platform)}", null,
+            auth: true, retry: true, notFoundAsNull: true, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            return (await ReadJsonAsync<BundleLinks>(response, cancellationToken).ConfigureAwait(false))!;
+        }
+        finally
+        {
+            response.Dispose();
+        }
+    }
+
     private async Task SendForStatusAsync(
         string path, object body, bool auth, bool retry, CancellationToken cancellationToken)
     {
@@ -71,19 +91,30 @@ public sealed class ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretS
         string path, object body, bool auth, bool retry, CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(body, Json.Options);
+        return await SendAsync(HttpMethod.Post, path, payload, auth, retry, notFoundAsNull: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string path, byte[]? payload, bool auth, bool retry, bool notFoundAsNull, CancellationToken cancellationToken)
+    {
         var attempt = 0;
         while (true)
         {
             HttpResponseMessage? response = null;
             try
             {
-                response = await SendOnceAsync(path, payload, auth, cancellationToken).ConfigureAwait(false);
+                response = await SendOnceAsync(method, path, payload, auth, cancellationToken).ConfigureAwait(false);
                 if (retry && IsTransient(response.StatusCode) && attempt < MaxRetries)
                 {
                     response.Dispose();
                     attempt++;
                     await _clock.DelayAsync(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), cancellationToken).ConfigureAwait(false);
                     continue;
+                }
+
+                if (notFoundAsNull && response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return response;
                 }
 
                 if (!response.IsSuccessStatusCode)
@@ -117,13 +148,15 @@ public sealed class ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretS
     // Every connector route lives under this prefix; a path with a leading slash must not be resolved against the host root.
     private const string RoutePrefix = "/connector/v1";
 
-    private async Task<HttpResponseMessage> SendOnceAsync(string path, byte[] payload, bool auth, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendOnceAsync(HttpMethod method, string path, byte[]? payload, bool auth, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_apiBaseUrl.AbsoluteUri.TrimEnd('/') + RoutePrefix + path))
+        using var request = new HttpRequestMessage(method, new Uri(_apiBaseUrl.AbsoluteUri.TrimEnd('/') + RoutePrefix + path));
+        if (payload is not null)
         {
-            Content = new ByteArrayContent(payload),
-        };
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            request.Content = new ByteArrayContent(payload);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        }
+
         if (auth)
         {
             var credential = await _secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);

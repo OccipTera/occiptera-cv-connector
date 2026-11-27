@@ -16,6 +16,9 @@ public interface IConnectorApi
     Task ReleaseAsync(string attemptId, ReleaseRequest request, CancellationToken cancellationToken);
 
     Task StoppedAsync(string attemptId, StoppedRequest request, CancellationToken cancellationToken);
+
+    /// <summary>The signed links to a role's bundle (02 section 4), or null when no bundle is published for the role and platform (HTTP 404).</summary>
+    Task<BundleLinks?> GetBundleAsync(string role, string platform, CancellationToken cancellationToken);
 }
 
 /// <summary>An error the API answered with, mapped to what the connector does about it.</summary>
