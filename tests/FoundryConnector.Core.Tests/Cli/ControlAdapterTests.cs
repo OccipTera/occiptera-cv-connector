@@ -1,0 +1,150 @@
+using FoundryConnector.Api;
+using FoundryConnector.Cli.Host;
+using FoundryConnector.Config;
+using FoundryConnector.Core.Tests.Fakes;
+using FoundryConnector.Doctor;
+using FoundryConnector.Ipc;
+using FoundryConnector.Platform;
+using FoundryConnector.Security;
+using FoundryConnector.Workloop;
+
+namespace FoundryConnector.Core.Tests.Cli;
+
+/// <summary>
+/// The service's control adapter (Q35): pair stores the credential through the secret store and never returns it, pause and
+/// resume are stored in the config, unpair deletes the credential, and the status is the loop's snapshot plus the machine.
+/// </summary>
+public sealed class ControlAdapterTests : IDisposable
+{
+    private const string Credential = "cvfc_PL1.AG1.credential-value";
+
+    /// <summary>The API for the pair tests: FakeConnectorApi does not answer pair (the loop never pairs), so the adapter gets its own.</summary>
+    private sealed class PairingApi : IConnectorApi
+    {
+        public PairResponse? PairAnswer { get; set; }
+
+        public List<PairRequest> Pairs { get; } = [];
+
+        public Task<PairResponse> PairAsync(PairRequest request, CancellationToken cancellationToken)
+        {
+            Pairs.Add(request);
+            return Task.FromResult(PairAnswer ?? throw new ConnectorApiException(400, "pair.rejected", "the code was not accepted"));
+        }
+
+        public Task<HeartbeatResponse> HeartbeatAsync(HeartbeatRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Assignment?> NextAssignmentAsync(OfferRequest offer, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task ReleaseAsync(string attemptId, ReleaseRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task StoppedAsync(string attemptId, StoppedRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<BundleLinks?> GetBundleAsync(string role, string platform, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private readonly FakeClock _clock = new();
+    private readonly PairingApi _api = new();
+    private readonly FakeGpuProbe _probe = new();
+    private readonly FakeRuntime _runtime = new();
+    private readonly FakePower _power = new();
+    private readonly FakeConfigStore _configStore = new();
+    private readonly FakeSecretStore _secrets = new();
+    private readonly FakeLog _log = new();
+    private readonly WorkLoop _loop;
+    private readonly ControlAdapter _control;
+
+    public ControlAdapterTests()
+    {
+        _secrets.Credential = new Secret(Credential);
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(0, "GPU-1", 24576, 20000));
+        _configStore.Config = ConnectorConfig.Default with
+        {
+            ApiBaseUrl = "https://api.example.com",
+            MachineName = "Desk PC",
+        };
+        _loop = new WorkLoop(_api, _probe, _runtime, new AssignmentValidator(), _power, _configStore, _secrets, "0.1.0", _log, _clock);
+        _control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs");
+    }
+
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task Pair_stores_the_credential_and_never_returns_it()
+    {
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com");
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal(Credential, _secrets.Credential?.Reveal() ?? string.Empty);
+        Assert.Equal("https://api.example.com", _configStore.Config.ApiBaseUrl);
+        Assert.Equal("Desk PC", _configStore.Config.MachineName);
+        // The answer the pipe sends out must not hold the credential.
+        Assert.DoesNotContain(Credential, outcome.Message ?? string.Empty);
+        Assert.DoesNotContain(Credential, outcome.AccountName ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task Pause_and_resume_are_stored_in_the_config()
+    {
+        await _control.PauseAsync(null, CancellationToken.None);
+        Assert.True(_configStore.Config.Paused);
+
+        await _control.ResumeAsync(CancellationToken.None);
+        Assert.False(_configStore.Config.Paused);
+    }
+
+    [Fact]
+    public async Task Unpair_deletes_the_credential_and_clears_the_machine()
+    {
+        await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.Null(_secrets.Credential);
+        Assert.Equal(1, _secrets.DeleteCount);
+        Assert.Equal(string.Empty, _configStore.Config.ApiBaseUrl);
+        Assert.Equal(string.Empty, _configStore.Config.MachineName);
+    }
+
+    [Fact]
+    public async Task Status_is_the_loop_snapshot_plus_the_machine_and_holds_no_credential()
+    {
+        var status = await _control.GetStatusAsync(CancellationToken.None);
+
+        Assert.True(status.Paired);
+        Assert.Equal("Desk PC", status.MachineName);
+        Assert.Equal(ConnectorState.Idle, status.State);
+        Assert.Single(status.Gpus);
+        Assert.Equal("NVIDIA Test 0", status.Gpus[0].Name);
+        Assert.DoesNotContain(Credential, status.ToString());
+    }
+
+    [Fact]
+    public async Task Status_says_not_paired_when_the_credential_is_gone()
+    {
+        _secrets.Credential = null;
+
+        var status = await _control.GetStatusAsync(CancellationToken.None);
+
+        Assert.False(status.Paired);
+        Assert.Equal(ConnectorState.NotPaired, status.State);
+    }
+
+    [Fact]
+    public async Task Stop_current_run_asks_the_loop_and_says_whether_something_was_running()
+    {
+        Assert.False(await _control.StopCurrentRunAsync(CancellationToken.None));
+    }
+}

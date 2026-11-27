@@ -112,6 +112,9 @@ public sealed class WorkLoop : IAsyncDisposable
     /// <summary>Free disk in gigabytes, as the machine reports it (02 section 4).</summary>
     public int FreeDiskGb { get; set; }
 
+    /// <summary>Development mode (<c>run --dev</c>): the validator then also accepts a local, non-TLS API address. Never set in a release start.</summary>
+    public bool Development { get; set; }
+
     public LoopSnapshot Snapshot
     {
         get
@@ -312,7 +315,7 @@ public sealed class WorkLoop : IAsyncDisposable
             FreeGpuUuids: new HashSet<string>(freeGpus.Select(g => g.Uuid), StringComparer.Ordinal),
             ExpectedBundleVersions: _expectedBundles,
             ApiBaseUrl: new Uri(_config.ApiBaseUrl),
-            Development: false);
+            Development: Development);
 
         var verdict = _validator.Validate(assignment, context);
         if (!verdict.Ok)
