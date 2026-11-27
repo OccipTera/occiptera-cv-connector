@@ -1,0 +1,770 @@
+using System.Text;
+using FoundryConnector.Api;
+using FoundryConnector.Bundles;
+using FoundryConnector.Config;
+using FoundryConnector.Core.Tests.Fakes;
+using FoundryConnector.Platform;
+using FoundryConnector.Security;
+using FoundryConnector.Workloop;
+using static FoundryConnector.Core.Tests.Fakes.TestHelpers;
+
+namespace FoundryConnector.Core.Tests.Workloop;
+
+public class WorkLoopTests : IDisposable
+{
+    private const string Credential = "cvfc_PL1.AG1.credential-value";
+    private const string BundleKey = "bundle-key-value";
+    private const string RunToken = "run-token-value";
+
+    private readonly FakeClock _clock = new();
+    private readonly FakeConnectorApi _api = new();
+    private readonly FakeGpuProbe _probe = new();
+    private readonly FakeRuntime _runtime = new();
+    private readonly FakePower _power = new();
+    private readonly FakeConfigStore _configStore = new();
+    private readonly FakeSecretStore _secrets = new();
+    private readonly FakeLog _log = new();
+    private readonly WorkLoop _loop;
+    private readonly CancellationTokenSource _cts = new();
+
+    public WorkLoopTests()
+    {
+        _secrets.Credential = new Secret(Credential);
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(0, "GPU-1", 24576, 20000));
+        _configStore.Config = ConnectorConfig.Default with
+        {
+            ApiBaseUrl = "https://api.example.com",
+            MachineName = "Desk PC",
+            Concurrency = 1,
+        };
+        _loop = new WorkLoop(_api, _probe, _runtime, new AssignmentValidator(), _power, _configStore, _secrets, "0.1.0", _log, _clock);
+    }
+
+    public void Dispose()
+    {
+        _cts.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private static Assignment Assignment(Func<Assignment, Assignment>? change = null)
+    {
+        var assignment = new Assignment(
+            JobId: "1001", AttemptId: "01J0000000000000000000ABCD", Kind: "tracking.run",
+            Runtime: new RuntimeSpec("bundle", "tracking", "1.0.0", new string('a', 64), new Secret(BundleKey)),
+            GpuUuids: ["GPU-1"], Limits: new RunLimits(240, 8000, 20),
+            Env: new Dictionary<string, string>
+            {
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
+                ["FOUNDRY_JOB_ID"] = "1001", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000ABCD",
+                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+            },
+            RunToken: new Secret(RunToken), ScratchGb: 20, CancelGraceSeconds: 60);
+        return change is null ? assignment : change(assignment);
+    }
+
+    private static Assignment CpuOnly() =>
+        Assignment(a => a with
+        {
+            GpuUuids = [], JobId = "1002", AttemptId = "01J0000000000000000000CDEF",
+            Env = new Dictionary<string, string>
+            {
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
+                ["FOUNDRY_JOB_ID"] = "1002", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000CDEF",
+                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+            },
+        });
+
+    private Task RunLoop() => _loop.RunAsync(_cts.Token);
+
+    /// <summary>
+    /// Lets a loop that was told to stop finish: a worker that is still running is given its cancel grace on the fake clock, so the clock is
+    /// moved until the loop is done (or the test is clearly stuck).
+    /// </summary>
+    private async Task CompleteAsync(Task done)
+    {
+        var deadline = Environment.TickCount64 + 5000;
+        while (!done.IsCompleted)
+        {
+            if (Environment.TickCount64 > deadline)
+            {
+                throw new TimeoutException("the loop did not stop in time");
+            }
+
+            _clock.Advance(TimeSpan.FromSeconds(30));
+            await Task.Delay(5);
+        }
+
+        await done;
+    }
+
+    /// <summary>
+    /// Advances the clock until the condition holds: the loop parks on a short idle tick after every tick, so a fixed
+    /// advance can land exactly on one of those; a test then advances again and waits again.
+    /// </summary>
+    private async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 5000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition())
+        {
+            if (Environment.TickCount64 > deadline)
+            {
+                throw new TimeoutException("the condition did not hold in time");
+            }
+
+            _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public async Task A_machine_without_a_credential_does_not_call_the_api()
+    {
+        _secrets.Credential = null;
+        await RunLoop();
+        Assert.Empty(_api.Calls);
+        Assert.Equal(LoopState.NotPaired, _loop.Snapshot.State);
+    }
+
+    [Fact]
+    public async Task A_revoked_heartbeat_deletes_the_credential_and_stops_the_loop()
+    {
+        _api.HeartbeatError = new ConnectorApiException(401, "connector.revoked", "the credential was revoked");
+        var done = RunLoop();
+        await WaitUntilAsync(() => done.IsCompleted);
+        Assert.True(done.IsCompleted);
+        Assert.Equal(1, _secrets.DeleteCount);
+        Assert.Null(_secrets.Credential);
+        Assert.Equal(LoopState.NeedsAttention, _loop.Snapshot.State);
+        Assert.Empty(_api.Offers);
+    }
+
+    [Fact]
+    public async Task A_revoked_flag_in_the_heartbeat_answer_deletes_the_credential_and_stops_the_loop()
+    {
+        _api.HeartbeatAnswer = _ => new HeartbeatResponse("0.1.0", 25, 30, true, null, ["tracking.run"], new Dictionary<string, string>());
+        var done = RunLoop();
+        await WaitUntilAsync(() => done.IsCompleted);
+        Assert.Equal(1, _secrets.DeleteCount);
+        Assert.Equal(LoopState.NeedsAttention, _loop.Snapshot.State);
+        Assert.Empty(_api.Offers);
+    }
+
+    [Fact]
+    public async Task An_update_required_message_stops_taking_work_but_keeps_heartbeating()
+    {
+        _api.HeartbeatAnswer = _ => new HeartbeatResponse("0.2.0", 25, 30, false, "update_required", ["tracking.run"], new Dictionary<string, string>());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 3);
+        Assert.Equal(LoopState.NeedsAttention, _loop.Snapshot.State);
+        Assert.Empty(_api.Offers);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_426_from_the_long_poll_stops_taking_work_but_keeps_heartbeating()
+    {
+        _api.NextAssignmentError = new ConnectorApiException(426, "connector.update_required", "update the connector");
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 2);
+        _clock.Advance(TimeSpan.FromSeconds(30 + 2 * WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 3);
+        Assert.Equal(LoopState.NeedsAttention, _loop.Snapshot.State);
+        Assert.Single(_api.Offers);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_paused_machine_only_heartbeats_and_never_offers()
+    {
+        _configStore.Config = _configStore.Config with { Paused = true };
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 3);
+        Assert.Equal(LoopState.Paused, _loop.Snapshot.State);
+        Assert.Empty(_api.Offers);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_machine_on_battery_without_permission_only_heartbeats()
+    {
+        _power.OnBattery = true;
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 3);
+        Assert.Empty(_api.Offers);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_machine_on_battery_with_permission_takes_work()
+    {
+        _power.OnBattery = true;
+        _configStore.Config = _configStore.Config with { PowerAllowOnBattery = true };
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.Single(_runtime.Started);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_offer_lists_only_the_gpus_allowed_by_config_and_above_the_vram_floor()
+    {
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(1, "GPU-2", 24576, 500));
+        _configStore.Config = _configStore.Config with { AllowedGpuUuids = ["GPU-1"] };
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        var offer = _api.Offers[0];
+        Assert.Single(offer.FreeGpus);
+        Assert.Equal("GPU-1", offer.FreeGpus[0].Uuid);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_gpu_below_the_vram_floor_is_not_offered()
+    {
+        _probe.Gpus[0] = FakeGpuProbe.Gpu(0, "GPU-1", 24576, 500);
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.Empty(_api.Offers[0].FreeGpus);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_offer_uses_the_setting_when_min_free_vram_is_set()
+    {
+        _probe.Gpus[0] = FakeGpuProbe.Gpu(0, "GPU-1", 24576, 3000);
+        _configStore.Config = _configStore.Config with { MinFreeVramMb = 4096 };
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.Empty(_api.Offers[0].FreeGpus);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_offer_uses_one_gigabyte_when_min_free_vram_is_unset()
+    {
+        _probe.Gpus[0] = FakeGpuProbe.Gpu(0, "GPU-1", 24576, 500);
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.Empty(_api.Offers[0].FreeGpus);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_offer_narrows_the_server_kinds_with_the_config_workloads()
+    {
+        _configStore.Config = _configStore.Config with { Workloads = ["training.run"] };
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.Empty(_api.Offers[0].Kinds);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_null_assignment_loops_again_without_releasing()
+    {
+        _api.Assignments.Enqueue(null);
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _api.Offers.Count >= 2);
+        Assert.Empty(_api.Releases);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_refused_assignment_is_released_with_the_validators_reason()
+    {
+        // The validator refuses an environment key outside the allowlist.
+        var env = new Dictionary<string, string>(Assignment().Env) { ["EVIL"] = "1" };
+        _api.Assignments.Enqueue(Assignment(a => a with { Env = env }));
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        Assert.Single(_api.Releases);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.RuntimeUnavailable, ((ReleaseRequest)release!).Reason);
+        Assert.Empty(_runtime.Started);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_refused_assignment_names_a_gpu_that_was_not_offered()
+    {
+        _api.Assignments.Enqueue(Assignment(a => a with { GpuUuids = ["GPU-OTHER"] }));
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.GpuUnavailable, ((ReleaseRequest)release!).Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_bundle_that_fails_three_downloads_is_released_as_download_failed()
+    {
+        _runtime.BundleFailuresBeforeSuccess = 3;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        Assert.Equal(3, _runtime.EnsureCalls.Count);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.BundleDownloadFailed, ((ReleaseRequest)release!).Reason);
+        Assert.Empty(_runtime.Started);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_bundle_that_succeeds_after_two_failures_starts_the_worker()
+    {
+        _runtime.BundleFailuresBeforeSuccess = 2;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Started.Count >= 1);
+        Assert.Equal(3, _runtime.EnsureCalls.Count);
+        Assert.Empty(_api.Releases);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task An_invalid_bundle_is_released_as_invalid_after_one_try()
+    {
+        _runtime.BundleInvalid = new BundleInvalidException("the layer digest does not match");
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        Assert.Single(_runtime.EnsureCalls);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.BundleInvalid, ((ReleaseRequest)release!).Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_worker_that_cannot_start_is_released_as_runtime_unavailable()
+    {
+        _runtime.StartError = new InvalidOperationException("the sandbox refused");
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.RuntimeUnavailable, ((ReleaseRequest)release!).Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_gpu_that_is_taken_while_the_bundle_downloads_is_released_as_gpu_unavailable()
+    {
+        // The download runs long enough for the user to take the GPU: it ends only when the test ends it.
+        var download = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _runtime.HangEnsure = download.Task;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.EnsureCalls.Count >= 1);
+        _probe.Gpus[0] = FakeGpuProbe.Gpu(0, "GPU-1", 24576, 100);
+        download.SetResult();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        var release = _api.Calls.Single(c => c.Name == "release").Argument;
+        Assert.Equal(ReleaseReasons.GpuUnavailable, ((ReleaseRequest)release!).Reason);
+        Assert.Empty(_runtime.Started);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_clean_exit_sends_nothing_because_the_worker_already_reported()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "done"));
+        _clock.Advance(TimeSpan.FromSeconds(2 * WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 2);
+        Assert.Empty(_api.Stopped);
+        Assert.Empty(_api.Releases);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_non_zero_exit_is_reported_as_crashed_with_the_exit_code_and_a_bounded_tail()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        var tail = new string('x', 8000);
+        _runtime.Processes[0].Exit(new ProcessExit(137, false, false, tail));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        var stopped = _api.Stopped.Single();
+        Assert.Equal(StopReasons.Crashed, stopped.Reason);
+        Assert.Equal(137, stopped.ExitCode);
+        Assert.True(Encoding.UTF8.GetByteCount(stopped.LogTail) <= 4096);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_process_killed_by_the_wall_clock_is_reported_as_timeout()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(1, true, false, "killed"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.Timeout, _api.Stopped.Single().Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_process_that_ran_out_of_memory_is_reported_as_oom()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(137, false, true, "oom"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.Oom, _api.Stopped.Single().Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_run_stopped_from_the_tray_is_reported_as_user_stopped()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _loop.StopCurrentRun();
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "stopped"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_by_the_loop_is_reported_as_cancelled()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.Equal(StopReasons.Cancelled, _api.Stopped.Single().Reason);
+    }
+
+    [Fact]
+    public async Task The_loop_holds_the_power_request_while_a_run_is_active()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        await WaitUntilAsync(() => _power.ActiveHolds >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "done"));
+        await WaitUntilAsync(() => _power.ActiveHolds == 0);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_heartbeat_reports_the_running_run_and_the_state()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 2);
+        var heartbeat = _api.Heartbeats[^1];
+        Assert.Equal("busy", heartbeat.Status);
+        var running = heartbeat.Running.Single();
+        Assert.Equal("1001", running.JobId);
+        Assert.Equal("running", running.ContainerState);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_snapshot_never_holds_a_secret()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        var snapshot = _loop.Snapshot.ToString();
+        Assert.DoesNotContain(Credential, snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain(RunToken, snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain(BundleKey, snapshot, StringComparison.Ordinal);
+        Assert.Equal(LoopState.Busy, _loop.Snapshot.State);
+        Assert.Equal("1001", _loop.Snapshot.CurrentRun!.JobId);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_loop_never_sends_a_secret_value_into_the_log()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(1, false, false, "traceback"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        var all = string.Join("\n", _log.All);
+        Assert.DoesNotContain(Credential, all, StringComparison.Ordinal);
+        Assert.DoesNotContain(RunToken, all, StringComparison.Ordinal);
+        Assert.DoesNotContain(BundleKey, all, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_second_assignment_waits_while_the_first_run_is_busy()
+    {
+        _configStore.Config = _configStore.Config with { Concurrency = 1 };
+        _api.Assignments.Enqueue(Assignment());
+        _api.Assignments.Enqueue(Assignment(a => a with
+        {
+            JobId = "1003", AttemptId = "01J0000000000000000000FGHI",
+            Env = new Dictionary<string, string>
+            {
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
+                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
+                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+            },
+        }));
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        // Every slot is busy: the loop keeps heartbeating but makes no new offer, however long it waits.
+        for (var i = 0; i < 5; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(60));
+            await Task.Delay(20);
+        }
+
+        Assert.Single(_api.Offers);
+        Assert.Single(_runtime.Started);
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "done"));
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 2);
+        Assert.Equal(2, _runtime.Started.Count);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task Concurrency_two_runs_two_assignments_at_once()
+    {
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(1, "GPU-2", 24576, 20000));
+        _configStore.Config = _configStore.Config with { Concurrency = 2 };
+        _api.Assignments.Enqueue(Assignment());
+        _api.Assignments.Enqueue(Assignment(a => a with
+        {
+            JobId = "1003", AttemptId = "01J0000000000000000000FGHI",
+            GpuUuids = ["GPU-2"],
+            Env = new Dictionary<string, string>
+            {
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
+                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
+                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+            },
+        }));
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 2);
+        Assert.Equal(2, _runtime.Started.Count);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_cpu_only_assignment_takes_a_slot_but_no_gpu()
+    {
+        _api.Assignments.Enqueue(CpuOnly());
+        var done = RunLoop();
+        try
+        {
+            await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        }
+        catch (TimeoutException)
+        {
+            var releaseReason = _api.Calls.Where(c => c.Name == "release").Select(c => ((ReleaseRequest)c.Argument!).Reason).ToList();
+            throw new TimeoutException($"procs={_runtime.Processes.Count} releases={_api.Releases.Count} reasons=[{string.Join(",", releaseReason)}] warnings=[{string.Join(" | ", _log.Warnings)}] state={_loop.Snapshot.State} err={_loop.Snapshot.LastError}");
+        }
+        Assert.Single(_runtime.Started);
+        Assert.Empty(_runtime.Started[0].GpuUuids);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task Shutdown_gives_the_worker_its_cancel_grace_then_kills_the_tree()
+    {
+        _api.Assignments.Enqueue(Assignment()); // cancelGraceSeconds: 60
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.True(_runtime.Processes[0].KillTreeCalled);
+        Assert.Equal(StopReasons.Cancelled, _api.Stopped.Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_worker_that_exits_within_the_grace_is_not_killed()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        // The worker exits on its own before the grace runs out: no kill, and a clean exit sends nothing.
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "graceful"));
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.False(_runtime.Processes[0].KillTreeCalled);
+        Assert.Empty(_api.Stopped);
+    }
+
+    [Fact]
+    public async Task A_run_still_preparing_at_shutdown_is_released_as_connector_shutdown()
+    {
+        // The bundle download never finishes: it waits on the loop's token.
+        _runtime.HangEnsure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.EnsureCalls.Count >= 1);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.Contains(
+            ReleaseReasons.ConnectorShutdown,
+            _api.Calls.Where(c => c.Name == "release").Select(c => ((ReleaseRequest)c.Argument!).Reason));
+    }
+
+    [Fact]
+    public async Task The_long_poll_wait_is_not_retried_and_the_loop_keeps_polling()
+    {
+        _api.Assignments.Enqueue(null);
+        _api.Assignments.Enqueue(null);
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _api.Offers.Count >= 2);
+        _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+        await WaitUntilAsync(() => _api.Offers.Count >= 3);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_heartbeat_is_sent_on_a_state_change_and_not_before_the_interval()
+    {
+        _api.Assignments.Enqueue(null);
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        // start-up heartbeat + the one before the offer; the next one is 30 s away.
+        var countAfterFirstTick = _api.Heartbeats.Count;
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        await WaitUntilAsync(() => _api.Offers.Count >= 2);
+        Assert.Equal(countAfterFirstTick, _api.Heartbeats.Count);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_stop_from_the_tray_is_reported_at_once_and_a_worker_that_will_not_leave_is_killed_after_its_grace_without_a_second_report()
+    {
+        _api.Assignments.Enqueue(Assignment()); // cancelGraceSeconds: 60
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _loop.StopCurrentRun();
+        // The server is told right away (it ends the run as cancelled and the worker finds its lease gone) ...
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        Assert.False(_runtime.Processes[0].KillTreeCalled);
+        // ... and the worker still gets its grace before its tree is killed; nothing is reported twice.
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await WaitUntilAsync(() => _runtime.Processes[0].KillTreeCalled);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.Single(_api.Stopped);
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_bundle_is_still_downloading_is_reported_as_stopped_and_never_started()
+    {
+        _runtime.HangEnsure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.EnsureCalls.Count >= 1);
+        _loop.StopCurrentRun();
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        Assert.Empty(_runtime.Started);
+        Assert.Empty(_api.Releases);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_reports_a_shutdown_sends_are_not_cancelled_by_the_shutdown()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        // The stopped report of the run that was killed went out with a live token: with the loop's own (cancelled) one it would never reach the server.
+        Assert.Single(_api.Stopped);
+        Assert.All(_api.SettlementTokenWasCancelled, cancelled => Assert.False(cancelled));
+    }
+
+    [Fact]
+    public async Task A_worker_gets_its_whole_grace_at_shutdown_before_it_is_killed()
+    {
+        _api.Assignments.Enqueue(Assignment()); // 60 s
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _cts.Cancel();
+        await Task.Delay(100);
+        _clock.Advance(TimeSpan.FromSeconds(30)); // half the grace
+        await Task.Delay(100);
+        Assert.False(_runtime.Processes[0].KillTreeCalled);
+        Assert.False(done.IsCompleted);
+        await CompleteAsync(done);
+        Assert.True(_runtime.Processes[0].KillTreeCalled);
+    }
+
+    [Fact]
+    public async Task What_an_exception_says_is_redacted_before_it_reaches_the_log_or_the_status()
+    {
+        _api.NextAssignmentError = new InvalidOperationException(
+            "the call failed with eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjb25uZWN0b3IifQ.c2lnbmF0dXJlLXZhbHVl and cvfc_PL1.AG1.abcdefghijklmnop");
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1 && _loop.Snapshot.LastError is not null);
+        var text = (_loop.Snapshot.LastError ?? string.Empty) + string.Join(' ', _log.All);
+        Assert.DoesNotContain("eyJhbGci", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("abcdefghijklmnop", text, StringComparison.Ordinal);
+        Assert.Contains("<hidden>", text, StringComparison.Ordinal);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+}
