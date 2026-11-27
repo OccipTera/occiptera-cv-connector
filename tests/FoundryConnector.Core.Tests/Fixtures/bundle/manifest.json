@@ -1,0 +1,37 @@
+{
+  "computeCapabilities": [
+    "7.0",
+    "8.6"
+  ],
+  "cudaVersion": "12.8",
+  "entryModule": "tracking_worker.main",
+  "kinds": [
+    "compute.selftest",
+    "tracking.run"
+  ],
+  "layers": [
+    {
+      "kind": "base",
+      "name": "base",
+      "sha256": "5c9863f229e7a1dbf920bdb6d2b6d42eb2ec4efb001d4e7658f7dd15e8c609d2",
+      "sizeBytes": 245
+    },
+    {
+      "kind": "role",
+      "name": "tracking",
+      "sha256": "8c16181f78c70726358eab23a06e70efc9deaf26e79f1ce93fecc5ef22654c78",
+      "sizeBytes": 239
+    },
+    {
+      "kind": "code",
+      "name": "code",
+      "sha256": "0efa0ad3f48a480a52601ad5201741cb2acfddd08eeda17d692785aa563e619a",
+      "sizeBytes": 246
+    }
+  ],
+  "minConnectorVersion": "0.1.0",
+  "minDriver": "570.65",
+  "platform": "win-x64",
+  "role": "tracking",
+  "version": "1.2.0"
+}

@@ -32,6 +32,10 @@ public sealed partial class ManifestVerifier
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
     private static partial Regex SafeLayerName();
 
+    // The worker is started as "python -m {entryModule}": only a dotted Python module name can be there, never an option or a path.
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")]
+    private static partial Regex EntryModuleName();
+
     /// <summary>
     /// The verified manifest, or <see cref="BundleInvalidException"/>.
     /// </summary>
@@ -122,6 +126,11 @@ public sealed partial class ManifestVerifier
         if (ManifestVersion.Compare(manifest.Version, minimumVersion) < 0)
         {
             throw new BundleInvalidException("the bundle is older than the version the server asked for");
+        }
+
+        if (!EntryModuleName().IsMatch(manifest.EntryModule))
+        {
+            throw new BundleInvalidException("the entry module is not a module name");
         }
 
         if (manifest.Layers.Count is 0 or > MaxLayers)
