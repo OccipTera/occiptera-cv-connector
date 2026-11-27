@@ -40,9 +40,13 @@ public sealed class TrustedKeysTests : IDisposable
     }
 
     [Fact]
-    public void The_embedded_keys_ship_empty_until_the_owner_builds_the_release_key()
+    public void The_embedded_keys_hold_the_release_key_as_a_valid_p256_public_key()
     {
-        Assert.Empty(TrustedKeys.FromEmbedded());
+        var keys = TrustedKeys.FromEmbedded();
+        Assert.Single(keys);
+        using var ecdsa = System.Security.Cryptography.ECDsa.Create();
+        ecdsa.ImportSubjectPublicKeyInfo(keys[0], out _);
+        Assert.Equal(256, ecdsa.KeySize);
     }
 
     [Fact]

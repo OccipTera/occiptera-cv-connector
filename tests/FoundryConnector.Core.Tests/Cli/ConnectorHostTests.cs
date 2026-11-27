@@ -198,7 +198,10 @@ public sealed class ConnectorHostTests : IDisposable
     public async Task A_start_without_a_release_key_says_so_in_the_log()
     {
         var paths = new FakePaths(_folder);
-        var options = new HostOptions(false, false, null, null, paths, null);
+        // A developer's empty key file stands for a connector with no release key built in.
+        var keyFile = Path.Combine(_folder, "no-keys.txt");
+        File.WriteAllText(keyFile, string.Empty);
+        var options = new HostOptions(false, true, null, keyFile, paths, null);
         var host = await ConnectorHost.CreateAsync(options, CancellationToken.None);
         await host.DisposeAsync();
 
