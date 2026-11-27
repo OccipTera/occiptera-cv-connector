@@ -10,6 +10,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\..\src\FoundryConnector.Core\FoundryConnector.Core.csproj" />
     <ProjectReference Include="..\..\src\FoundryConnector.Platform\FoundryConnector.Platform.csproj" />

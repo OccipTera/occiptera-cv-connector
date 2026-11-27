@@ -13,6 +13,7 @@ public sealed record BundleManifest(
     string Role,
     string Version,
     string Platform,
+    string EntryModule,
     IReadOnlyList<BundleLayer> Layers,
     [property: JsonPropertyName("cudaVersion")] string CudaVersion,
     string MinDriver,

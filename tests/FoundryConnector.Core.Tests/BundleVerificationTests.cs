@@ -23,7 +23,7 @@ public class BundleVerificationTests : IDisposable
     private static BundleManifest Manifest(Func<BundleManifest, BundleManifest>? change = null)
     {
         var manifest = new BundleManifest(
-            "tracking", "1.2.0", "win-x64",
+            "tracking", "1.2.0", "win-x64", "tracking_worker.main",
             [
                 new BundleLayer("base", "base", new string('1', 64), 3_000_000_000),
                 new BundleLayer("tracking", "role", new string('2', 64), 400_000_000),
