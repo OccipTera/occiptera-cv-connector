@@ -205,7 +205,7 @@ public sealed class BundleInteropTests : IDisposable
     [Fact]
     public void An_entry_module_that_is_an_option_or_a_path_is_refused()
     {
-        // The worker is started as "python -m {entryModule}": nothing but a dotted module name may be there.
+        // The worker is started as python -c "import {entryModule} as m; m.main()": nothing but a dotted module name may be there.
         foreach (var bad in new[] { "-c", "--version", "a/b", "tracking worker", "a..b", "", "1abc" })
         {
             var manifest = new BundleManifest(
