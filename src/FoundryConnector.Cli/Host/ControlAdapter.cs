@@ -172,6 +172,12 @@ public static class PairFailure
             return WrongOrExpiredCode;
         }
 
+        // The client reports a connection that never reached the server as status 0 with this code: that is not a refusal.
+        if (exception.Code == "http.unreachable")
+        {
+            return ServerUnreachable;
+        }
+
         return exception.StatusCode switch
         {
             429 => TooManyTries,
