@@ -279,9 +279,9 @@ public sealed class PairingForm : Form
 
     private void OpenFoundry()
     {
-        if (_webUrl is not null && _webUrl.Length > 0)
+        if ((_controller.WebUrl ?? _webUrl) is { Length: > 0 } openAddress)
         {
-            SafeLaunch.OpenAddress(_webUrl);
+            SafeLaunch.OpenAddress(openAddress);
         }
     }
 }

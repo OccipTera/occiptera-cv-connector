@@ -36,7 +36,8 @@ public sealed record StatusDto(
     CurrentRunStatus? CurrentRun,
     PreparingStatus? Preparing,
     string? Attention,
-    string ConnectorVersion);
+    string ConnectorVersion,
+    string? WebUrl = null);
 
 public sealed record CheckResult(string Name, bool Passed, string? Fix);
 

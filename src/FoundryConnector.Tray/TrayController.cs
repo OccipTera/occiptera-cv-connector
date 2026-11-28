@@ -18,16 +18,25 @@ public sealed class TrayController
         _now = now ?? (() => DateTimeOffset.Now);
     }
 
+    /// <summary>The web app's address the service last reported (its <c>webUrl</c> setting), for "Open Foundry"; null until one is set.</summary>
+    public string? WebUrl { get; private set; }
+
     /// <summary>The service's own status, raw: the pairing window shows the probed GPUs from it before anything is sent.</summary>
-    public Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken) =>
-        _client.GetStatusAsync(cancellationToken);
+    public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        var status = await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        WebUrl = status.WebUrl;
+        return status;
+    }
 
     /// <summary>The current view of the service; the not-running view when the pipe is not there.</summary>
     public async Task<TrayStatusViewModel> RefreshAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return new TrayStatusViewModel(await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false));
+            var status = await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+            WebUrl = status.WebUrl;
+            return new TrayStatusViewModel(status);
         }
         catch (ServiceNotRunningException)
         {

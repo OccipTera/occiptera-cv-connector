@@ -136,7 +136,7 @@ public sealed class TrayStatusViewModel
             CanResume: status.State == ConnectorState.Paused,
             CanStopCurrentRun: status.State is ConnectorState.Busy or ConnectorState.Preparing,
             CanPair: status.State == ConnectorState.NotPaired,
-            CanOpenFoundry: true,
+            CanOpenFoundry: !string.IsNullOrEmpty(status.WebUrl),
             CanShowLogs: true,
             CanRunChecks: true,
             CanQuit: true);

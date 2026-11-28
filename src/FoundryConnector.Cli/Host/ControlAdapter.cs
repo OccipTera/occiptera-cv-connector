@@ -52,7 +52,8 @@ public sealed class ControlAdapter(
             CurrentRun: snapshot.CurrentRun is { } run ? new CurrentRunStatus(run.JobId, run.Kind, 0) : null,
             Preparing: null,
             Attention: snapshot.LastError,
-            ConnectorVersion: version);
+            ConnectorVersion: version,
+            WebUrl: config.WebUrl);
     }
 
     public async Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)

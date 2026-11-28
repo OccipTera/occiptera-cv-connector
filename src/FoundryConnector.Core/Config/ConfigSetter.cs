@@ -15,7 +15,7 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
     private static readonly string[] Keys =
     [
         "gpu.allow", "gpu.minFreeVramMb", "workloads", "concurrency", "scratchDir", "cache.maxGb",
-        "power.allowOnBattery", "proxy", "runtime",
+        "power.allowOnBattery", "proxy", "runtime", "webUrl",
     ];
 
     private readonly IConfigStore _store = store;
@@ -37,6 +37,7 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
             "power.allowOnBattery" => config with { PowerAllowOnBattery = ParseBool(key, value) },
             "proxy" => config with { Proxy = string.IsNullOrWhiteSpace(value) ? null : value.Trim() },
             "runtime" => config with { Runtime = ParseRuntime(value) },
+            "webUrl" => config with { WebUrl = ParseWebUrl(value) },
             _ => throw new ConfigSettingException($"the setting '{key}' is not known; the settings are: {string.Join(", ", Keys)}"),
         };
         await _store.SaveAsync(updated, cancellationToken);
@@ -146,5 +147,16 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
         }
 
         return runtime;
+    }
+
+    private static string? ParseWebUrl(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null; // empty clears it
+        }
+
+        return WebAddress.OrNull(value)
+            ?? throw new ConfigSettingException("webUrl must be a full https address, for example https://app.example.com");
     }
 }

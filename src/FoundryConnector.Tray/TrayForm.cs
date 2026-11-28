@@ -77,9 +77,9 @@ public sealed class TrayForm : Form
         _openFoundryItem.Text = "Open Foundry";
         _openFoundryItem.Click += (_, _) =>
         {
-            if (_webUrl is not null && _webUrl.Length > 0)
+            if ((_controller.WebUrl ?? _webUrl) is { Length: > 0 } openAddress)
             {
-                SafeLaunch.OpenAddress(_webUrl);
+                SafeLaunch.OpenAddress(openAddress);
             }
         };
 
