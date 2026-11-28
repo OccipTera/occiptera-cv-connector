@@ -137,12 +137,12 @@ public sealed class ConnectorApiClient(ApiAddress address, HttpClient http, ISec
 
                 return response;
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException ex)
             {
                 response?.Dispose();
                 if (!retry || attempt >= MaxRetries)
                 {
-                    throw new ConnectorApiException(0, "http.unreachable", "the API could not be reached");
+                    throw new ConnectorApiException(0, "http.unreachable", "the API could not be reached", ex);
                 }
 
                 attempt++;

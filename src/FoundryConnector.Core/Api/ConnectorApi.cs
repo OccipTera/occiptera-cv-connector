@@ -22,7 +22,7 @@ public interface IConnectorApi
 }
 
 /// <summary>An error the API answered with, mapped to what the connector does about it.</summary>
-public sealed class ConnectorApiException(int statusCode, string code, string message) : Exception(message)
+public sealed class ConnectorApiException(int statusCode, string code, string message, Exception? innerException = null) : Exception(message, innerException)
 {
     public int StatusCode { get; } = statusCode;
 
