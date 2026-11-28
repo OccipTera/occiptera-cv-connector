@@ -99,6 +99,11 @@ public sealed class ControlAdapterTests : IDisposable
         Assert.Equal(expected, PairFailure.Describe(new ConnectorApiException(status, "x", "y")));
 
     [Fact]
+    public void A_connection_that_never_reached_the_server_is_not_called_a_refusal() =>
+        // The first hosted install said "the server refused" while the server's log showed no request at all.
+        Assert.Equal(PairFailure.ServerUnreachable, PairFailure.Describe(new ConnectorApiException(0, "http.unreachable", "the API could not be reached")));
+
+    [Fact]
     public async Task Pairing_with_an_address_uses_it_and_afterwards_the_one_the_server_names()
     {
         _secrets.Credential = null;
