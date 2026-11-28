@@ -18,7 +18,7 @@ public enum ConnectorState
     NeedsAttention,
 }
 
-public sealed record GpuStatus(string Name, int VramMb, int FreeVramMb);
+public sealed record GpuStatus(string Name, int VramMb, int FreeVramMb, string? Driver = null);
 
 public sealed record CurrentRunStatus(string JobName, string Kind, double ProgressPercent);
 

@@ -48,7 +48,7 @@ public sealed class ControlAdapter(
             Paired: paired,
             Paused: config.Paused,
             PausedUntil: null,
-            Gpus: gpus.Select(g => new GpuStatus(g.Name, g.VramMb, g.FreeVramMb)).ToList(),
+            Gpus: gpus.Select(g => new GpuStatus(g.Name, g.VramMb, g.FreeVramMb, string.IsNullOrWhiteSpace(g.Driver) ? null : g.Driver)).ToList(),
             CurrentRun: snapshot.CurrentRun is { } run ? new CurrentRunStatus(run.JobId, run.Kind, 0) : null,
             Preparing: null,
             Attention: snapshot.LastError,
@@ -77,9 +77,22 @@ public sealed class ControlAdapter(
     public async Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        var response = await api.PairAsync(
-            new PairRequest(code, new MachineInfo(machineName, "windows", "", "x64", version)), cancellationToken)
-            .ConfigureAwait(false);
+        PairResponse response;
+        try
+        {
+            response = await api.PairAsync(
+                new PairRequest(code, new MachineInfo(machineName, "windows", "", "x64", version)), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ConnectorApiException ex)
+        {
+            // The server's own answer, put in words for the person at the window; one message for a wrong, used or expired code (02 section 3).
+            return new PairOutcome(false, PairFailure.Describe(ex), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return new PairOutcome(false, PairFailure.ServerUnreachable, null);
+        }
 
         // The credential goes to the secret store and nowhere else; the answer names the machine, never the credential.
         await secrets.SaveCredentialAsync(response.Credential, cancellationToken).ConfigureAwait(false);
@@ -107,4 +120,36 @@ public sealed class ControlAdapter(
     }
 
     public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) => Task.FromResult(logsFolder);
+}
+
+/// <summary>What a failed pairing says to the person, in words with the fix (04 section 2a). Nothing of the server's answer but its code is used.</summary>
+public static class PairFailure
+{
+    public const string WrongOrExpiredCode =
+        "That code did not work. It may have expired or been used already: make a new one in the web app.";
+
+    public const string TooManyTries = "Too many tries. Wait a minute, then try again.";
+
+    public const string UpdateRequired = "This connector is too old for the server. Update the connector, then try again.";
+
+    public const string ServerUnreachable =
+        "The Foundry server cannot be reached. Check the connection, and the proxy setting, then try again.";
+
+    public const string Refused = "The server refused the pairing. Try again, and see the connector's log if it keeps happening.";
+
+    public static string Describe(ConnectorApiException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        if (exception.Code == "connector.pairing_code_invalid")
+        {
+            return WrongOrExpiredCode;
+        }
+
+        return exception.StatusCode switch
+        {
+            429 => TooManyTries,
+            426 => UpdateRequired,
+            _ => Refused,
+        };
+    }
 }
