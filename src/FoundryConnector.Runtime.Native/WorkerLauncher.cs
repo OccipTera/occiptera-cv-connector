@@ -86,7 +86,9 @@ public static class WorkerLauncher
 
         return new ProcessSpec(
             python,
-            ["-u", "-m", manifest.EntryModule],
+            // Started by import, not with -m: the code layer is compiled, and a compiled module has no code object for -m to run. The entry
+            // module name was checked to be a plain dotted name when the manifest was verified, and it must define main().
+            ["-u", "-c", $"import {manifest.EntryModule} as m; m.main()"],
             paths.RunFolder,
             env,
             new Secret(token),

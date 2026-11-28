@@ -40,7 +40,7 @@ public class WorkerLauncherTests
         var spec = Build();
         Assert.EndsWith(Path.Combine("python", "python.exe"), spec.Executable, StringComparison.Ordinal);
         Assert.Contains("base-sha", spec.Executable, StringComparison.Ordinal);
-        Assert.Equal(["-u", "-m", "tracking_worker.main"], spec.Arguments.ToArray());
+        Assert.Equal(["-u", "-c", "import tracking_worker.main as m; m.main()"], spec.Arguments.ToArray());
         Assert.Equal(Paths.RunFolder, spec.WorkingDirectory);
         var linux = Build(platform: "linux-x64");
         Assert.EndsWith(Path.Combine("python", "bin", "python3"), linux.Executable, StringComparison.Ordinal);
