@@ -9,7 +9,7 @@ public sealed record MachineInfo(string Name, string Os, string OsVersion, strin
 
 public sealed record PairRequest(string Code, MachineInfo Machine);
 
-public sealed record PairResponse(string ConnectorId, string PoolId, Secret Credential, string ApiBaseUrl);
+public sealed record PairResponse(string ConnectorId, string PoolId, Secret Credential, string ApiBaseUrl, string? WebUrl = null);
 
 public sealed record GpuInfo(
     int Index, string Uuid, string Name, int VramMb, int FreeVramMb, string ComputeCapability, string Driver);

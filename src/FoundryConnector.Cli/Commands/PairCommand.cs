@@ -66,7 +66,7 @@ public sealed class PairCommand : Command
             await secrets.SaveCredentialAsync(response.Credential, cancellationToken).ConfigureAwait(false);
             var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
             await configStore.SaveAsync(
-                config with { ApiBaseUrl = response.ApiBaseUrl, MachineName = name }, cancellationToken)
+                config with { ApiBaseUrl = response.ApiBaseUrl, MachineName = name, WebUrl = WebAddress.OrNull(response.WebUrl) ?? config.WebUrl }, cancellationToken)
                 .ConfigureAwait(false);
             context.Write($"Paired as {name}.");
             return ExitCodes.Ok;

@@ -98,7 +98,7 @@ public sealed class ControlAdapter(
         // The credential goes to the secret store and nowhere else; the answer names the machine, never the credential.
         await secrets.SaveCredentialAsync(response.Credential, cancellationToken).ConfigureAwait(false);
         await configStore.SaveAsync(
-            config with { ApiBaseUrl = response.ApiBaseUrl, MachineName = machineName }, cancellationToken)
+            config with { ApiBaseUrl = response.ApiBaseUrl, MachineName = machineName, WebUrl = WebAddress.OrNull(response.WebUrl) ?? config.WebUrl }, cancellationToken)
             .ConfigureAwait(false);
 
         return new PairOutcome(true, $"Paired as {machineName}", machineName);
