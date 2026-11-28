@@ -43,21 +43,24 @@ public sealed class InstallCommand : Command
             return ExitCodes.Failed;
         }
 
-        context.Write("The service is registered and starting.");
+        var started = await installer.StartAsync(cancellationToken).ConfigureAwait(false);
+        context.Write(started
+            ? "The service is registered and running."
+            : "The service is registered but did not start; it starts at the next boot, or start it with: sc start " + ScCommands.ServiceName);
         context.Write($"Its data lives in {paths.Data}.");
         return ExitCodes.Ok;
     }
 }
 
 /// <summary>
-/// <c>uninstall</c> (Q35): stops and removes the service. It never deletes the data folder; it says where that is, so the
-/// user can remove it when they want.
+/// <c>uninstall [--remove-data]</c> (Q35, Q33): stops and removes the service. Without the flag it never deletes the data
+/// folder (an upgrade keeps it) and says where it is; with it (the installer's uninstall) everything but the logs is removed.
 /// </summary>
 public sealed class UninstallCommand : Command
 {
     public override string Name => "uninstall";
 
-    public override string Usage => "foundry-connector uninstall";
+    public override string Usage => "foundry-connector uninstall [--remove-data]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {
@@ -85,6 +88,15 @@ public sealed class UninstallCommand : Command
 
         var paths = ConnectorPaths.ForThisMachine();
         context.Write("The service is removed.");
+        if (ParsedArgs.Parse(context.Args).Has("remove-data"))
+        {
+            var skipped = DataFolderCleaner.RemoveAllButLogs(paths);
+            context.Write(skipped == 0
+                ? $"The data is removed; the logs stay in {paths.Logs}."
+                : $"The data is removed except {skipped} item(s) still in use; the logs stay in {paths.Logs}.");
+            return ExitCodes.Ok;
+        }
+
         context.Write($"Its data stays in {paths.Data}; remove that folder when you want the data gone.");
         return ExitCodes.Ok;
     }

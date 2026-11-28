@@ -1,0 +1,25 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <AssemblyName>FoundryConnector</AssemblyName>
+    <RootNamespace>FoundryConnector.Installer</RootNamespace>
+    <!-- The MSI is only built on Windows (the CI job and build/publish.ps1); the solution build on
+         Linux never compiles it. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The version the MSI carries comes from the build (build/publish.ps1 passes -p:Version=...);
+         a hand build is 0.1.0, as the rest of the solution. -->
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
+    <!-- The self-contained connector build to package, produced by build/publish.ps1 before the
+         installer is built. -->
+    <ConnectorBuildDir Condition="'$(ConnectorBuildDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\win-x64</ConnectorBuildDir>
+    <!-- The preprocessor variables the .wxs reads. -->
+    <DefineConstants>Version=$(Version);ConnectorBuildDir=$(ConnectorBuildDir)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

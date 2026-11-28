@@ -9,6 +9,9 @@ public interface IServiceInstaller
     Task InstallAsync(string executablePath, CancellationToken cancellationToken);
 
     Task UninstallAsync(CancellationToken cancellationToken);
+
+    /// <summary>Starts the registered service; false when it did not start (it is then started at the next boot, or by hand).</summary>
+    Task<bool> StartAsync(CancellationToken cancellationToken);
 }
 
 public sealed class ServiceInstallException(string message) : Exception(message);
@@ -40,6 +43,8 @@ public static class ScCommands
             ["sidtype", ServiceName, "unrestricted"],
         ];
     }
+
+    public static string[] Start() => ["start", ServiceName];
 
     public static IReadOnlyList<string[]> Uninstall() => [["stop", ServiceName], ["delete", ServiceName]];
 }
@@ -74,6 +79,13 @@ public sealed class ScServiceInstaller(Func<string[], CancellationToken, Task<in
                 throw new ServiceInstallException($"The service could not be registered (sc {commands[i][0]} answered {code}).");
             }
         }
+    }
+
+    public async Task<bool> StartAsync(CancellationToken cancellationToken)
+    {
+        // 0 started it; 1056 means it was already running.
+        var code = await _run(ScCommands.Start(), cancellationToken).ConfigureAwait(false);
+        return code is 0 or 1056;
     }
 
     public async Task UninstallAsync(CancellationToken cancellationToken)
