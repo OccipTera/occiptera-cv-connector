@@ -7,6 +7,8 @@ namespace FoundryConnector.Core.Tests.Cli;
 /// and exits 3. With <c>--best-effort</c> (the uninstall's path) both of those say so and exit 0, so the uninstall never
 /// fails because the unpairing could not reach the service.
 /// </summary>
+// The tests of one collection never run at the same time: they share the command line's static pipe transport.
+[Collection("PipeClient")]
 public sealed class UnpairCommandTests : IDisposable
 {
     private readonly FakeStreams _streams = new();

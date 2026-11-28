@@ -13,8 +13,13 @@ public sealed record GpuProbeResult(IReadOnlyList<GpuInfo> Gpus, IReadOnlyList<s
 /// </summary>
 public sealed class NvidiaSmiProbe(ICommandRunner runner) : IGpuProbe
 {
-    private const string Query =
-        "--query-gpu=index,uuid,name,memory.total,memory.free,compute_cap,driver_version --format=csv,noheader,nounits";
+    // Two arguments, not one string with a space in it: nvidia-smi rejects the second option when it arrives glued to the first (the first real
+    // run found no GPU because of that).
+    private static readonly string[] QueryArguments =
+    [
+        "--query-gpu=index,uuid,name,memory.total,memory.free,compute_cap,driver_version",
+        "--format=csv,noheader,nounits",
+    ];
 
     private readonly ICommandRunner _runner = runner;
 
@@ -26,7 +31,7 @@ public sealed class NvidiaSmiProbe(ICommandRunner runner) : IGpuProbe
         CommandResult result;
         try
         {
-            result = await _runner.RunAsync("nvidia-smi", [Query], cancellationToken).ConfigureAwait(false);
+            result = await _runner.RunAsync("nvidia-smi", QueryArguments, cancellationToken).ConfigureAwait(false);
         }
         catch (SystemException)
         {
