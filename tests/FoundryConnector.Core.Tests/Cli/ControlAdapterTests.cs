@@ -24,11 +24,18 @@ public sealed class ControlAdapterTests : IDisposable
     {
         public PairResponse? PairAnswer { get; set; }
 
+        public Exception? PairError { get; set; }
+
         public List<PairRequest> Pairs { get; } = [];
 
         public Task<PairResponse> PairAsync(PairRequest request, CancellationToken cancellationToken)
         {
             Pairs.Add(request);
+            if (PairError is not null)
+            {
+                throw PairError;
+            }
+
             return Task.FromResult(PairAnswer ?? throw new ConnectorApiException(400, "pair.rejected", "the code was not accepted"));
         }
 
@@ -74,7 +81,7 @@ public sealed class ControlAdapterTests : IDisposable
             _loop, _api, _configStore, _secrets, _probe, "0.1.0",
             new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
                 _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
-            "/tmp/logs", _address, development: false);
+            "/tmp/logs", _address, development: false, _log);
     }
 
     public void Dispose()
@@ -102,6 +109,20 @@ public sealed class ControlAdapterTests : IDisposable
     public void A_connection_that_never_reached_the_server_is_not_called_a_refusal() =>
         // The first hosted install said "the server refused" while the server's log showed no request at all.
         Assert.Equal(PairFailure.ServerUnreachable, PairFailure.Describe(new ConnectorApiException(0, "http.unreachable", "the API could not be reached")));
+
+    [Fact]
+    public async Task A_pairing_that_could_not_reach_the_server_logs_why()
+    {
+        _secrets.Credential = null;
+        _api.PairError = new ConnectorApiException(0, "http.unreachable", "the API could not be reached", new HttpRequestException("No such host is known."));
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example", CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(PairFailure.ServerUnreachable, outcome.Message);
+        Assert.Contains(_log.Warnings, w => w.Contains("HttpRequestException") && w.Contains("No such host"));
+        Assert.DoesNotContain(_log.All, w => w.Contains(Credential));
+    }
 
     [Fact]
     public async Task Pairing_with_an_address_uses_it_and_afterwards_the_one_the_server_names()

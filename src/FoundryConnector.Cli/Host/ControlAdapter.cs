@@ -23,7 +23,8 @@ public sealed class ControlAdapter(
     DoctorRunner checks,
     string logsFolder,
     ApiAddress address,
-    bool development) : IConnectorControl
+    bool development,
+    ILog? log = null) : IConnectorControl
 {
     public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
@@ -106,12 +107,14 @@ public sealed class ControlAdapter(
         catch (ConnectorApiException ex)
         {
             address.Current = previous;
+            log?.Warning($"the pairing failed ({ex.StatusCode} {ex.Code}): {Cause(ex)}");
             // The server's own answer, put in words for the person at the window; one message for a wrong, used or expired code (02 section 3).
             return new PairOutcome(false, PairFailure.Describe(ex), null);
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
             address.Current = previous;
+            log?.Warning($"the pairing failed: {Cause(ex)}");
             return new PairOutcome(false, PairFailure.ServerUnreachable, null);
         }
 
@@ -128,6 +131,18 @@ public sealed class ControlAdapter(
             .ConfigureAwait(false);
 
         return new PairOutcome(true, $"Paired as {machineName}", machineName);
+    }
+
+    /// <summary>The chain of exception types and messages, for the log: why a connection failed (a name that does not resolve, a certificate, a refused port).</summary>
+    private static string Cause(Exception exception)
+    {
+        var parts = new List<string>();
+        for (var e = exception; e is not null && parts.Count < 5; e = e.InnerException)
+        {
+            parts.Add($"{e.GetType().Name}: {e.Message}");
+        }
+
+        return string.Join(" <- ", parts);
     }
 
     public async Task UnpairAsync(CancellationToken cancellationToken)

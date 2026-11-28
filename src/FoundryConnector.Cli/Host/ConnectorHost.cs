@@ -169,7 +169,7 @@ public sealed class ConnectorHost : IAsyncDisposable
             },
             selfTest: null);
 
-        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development);
+        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development, log);
         var callerResolver = CreateCallerResolver();
 
         if (options.Development)
