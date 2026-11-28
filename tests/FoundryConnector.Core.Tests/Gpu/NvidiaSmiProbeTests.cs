@@ -33,6 +33,20 @@ public class NvidiaSmiProbeTests
     }
 
     [Fact]
+    public async Task The_options_reach_nvidia_smi_as_separate_arguments()
+    {
+        // The first real run found no GPU: both options were one argument with a space in it, which nvidia-smi rejects.
+        _runner.Result = new CommandResult(0, "0, GPU-1, NVIDIA RTX, 6000, 5000, 8.9, 581.15");
+        await _probe.ProbeAsync(CancellationToken.None);
+
+        var arguments = _runner.ArgumentLists.Single();
+        Assert.True(arguments.Count >= 2);
+        Assert.All(arguments, a => Assert.DoesNotContain(' ', a));
+        Assert.Contains(arguments, a => a.StartsWith("--query-gpu=", StringComparison.Ordinal));
+        Assert.Contains("--format=csv,noheader,nounits", arguments);
+    }
+
+    [Fact]
     public async Task A_gpu_name_with_a_comma_is_kept_whole()
     {
         _runner.Result = new CommandResult(0, "0, GPU-1, NVIDIA RTX, 6000, 5000, 8.9, 581.15\n");
