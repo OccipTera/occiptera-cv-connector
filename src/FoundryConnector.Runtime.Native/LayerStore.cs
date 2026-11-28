@@ -11,6 +11,16 @@ namespace FoundryConnector.Runtime.Native;
 /// </summary>
 public sealed class LayerStore
 {
+    /// <summary>How many characters of a layer's digest name its folder. PyTorch's base layer holds paths of about 200 characters, and Windows refuses
+    /// a path over 260 unless long paths are switched on, so the folder name is short (12 characters: the layers root plus this is about 50). The
+    /// full digest is kept in a marker file inside the folder, and a folder counts as the layer only when its marker says so.</summary>
+    public const int FolderNameLength = 12;
+
+    private const string MarkerName = ".layer-sha256";
+
+    /// <summary>The folder a base or role layer is unpacked into.</summary>
+    public static string FolderFor(string layersRoot, string sha256) => Path.Combine(layersRoot, sha256[..FolderNameLength]);
+
     private readonly LayerDownloader _downloader;
 
     public LayerStore(LayerDownloader downloader)
@@ -31,8 +41,9 @@ public sealed class LayerStore
 
         Directory.CreateDirectory(layersRoot);
         var partPath = Path.Combine(layersRoot, layer.Sha256 + ".part");
-        var finalPath = Path.Combine(layersRoot, layer.Sha256);
-        var tmpPath = Path.Combine(layersRoot, layer.Sha256 + ".tmp");
+        var finalPath = Path.Combine(layersRoot, layer.Sha256); // the code layer's file; an unpacked layer's folder is FolderFor
+        var folderPath = FolderFor(layersRoot, layer.Sha256);
+        var tmpPath = folderPath + ".tmp";
 
         if (layer.Kind == LayerKinds.Code)
         {
@@ -47,10 +58,17 @@ public sealed class LayerStore
             return;
         }
 
-        if (Directory.Exists(finalPath))
+        if (Directory.Exists(folderPath))
         {
-            // A folder that exists is a layer that is present: it was verified and unpacked when it was made.
-            return;
+            // A folder whose marker names this digest is the layer, verified and unpacked when it was made. A folder of the same short name that is
+            // not this layer is refused rather than used or overwritten.
+            var marker = Path.Combine(folderPath, MarkerName);
+            if (File.Exists(marker) && string.Equals(File.ReadAllText(marker).Trim(), layer.Sha256, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            throw new BundleInvalidException("a different layer already uses this layer's folder name");
         }
 
         await _downloader.DownloadAsync(partPath, layer, freshUrl, progress, cancellationToken).ConfigureAwait(false);
@@ -65,7 +83,9 @@ public sealed class LayerStore
             await LayerExtractor.ExtractAsync(stream, tmpPath, layer.SizeBytes * 100, cancellationToken).ConfigureAwait(false);
         }
 
-        MoveTo(tmpPath, finalPath);
+        // The marker goes in before the folder is renamed into place, so a folder that exists always has its marker.
+        await File.WriteAllTextAsync(Path.Combine(tmpPath, MarkerName), layer.Sha256, cancellationToken).ConfigureAwait(false);
+        MoveTo(tmpPath, folderPath);
         File.Delete(partPath);
     }
 

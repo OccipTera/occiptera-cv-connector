@@ -226,8 +226,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
             var paths = new LaunchPaths(
                 RunFolder: runFolder,
                 CodeFolder: Path.Combine(runFolder, "code"),
-                BaseLayerFolder: Path.Combine(_paths.Layers, baseLayer.Sha256),
-                RoleLayerFolder: Path.Combine(_paths.Layers, roleLayer.Sha256),
+                BaseLayerFolder: LayerStore.FolderFor(_paths.Layers, baseLayer.Sha256),
+                RoleLayerFolder: LayerStore.FolderFor(_paths.Layers, roleLayer.Sha256),
                 CacheFolder: _paths.RoleCache(assignment.Runtime.Role),
                 ModelFolder: _paths.RoleModels(assignment.Runtime.Role));
             var spec = WorkerLauncher.Build(assignment, manifest, paths, new LaunchEnvironment(_platform, _proxy, null));
