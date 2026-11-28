@@ -426,6 +426,18 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_finished_run_releases_its_process_so_the_run_folder_is_deleted()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, string.Empty));
+        await WaitUntilAsync(() => _runtime.Processes[0].Disposed);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
     public async Task A_process_killed_by_the_wall_clock_is_reported_as_timeout()
     {
         _api.Assignments.Enqueue(Assignment());
