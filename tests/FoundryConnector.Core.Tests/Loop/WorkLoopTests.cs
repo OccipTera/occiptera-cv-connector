@@ -426,6 +426,21 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_crash_puts_the_workers_last_output_in_the_connectors_own_log()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        var twoLines = string.Join(Environment.NewLine, "Traceback (most recent call last):", "ImportError: no module named x");
+        _runtime.Processes[0].Exit(new ProcessExit(1, false, false, twoLines));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Contains(_log.Warnings, w => w.Contains("stopped without reporting: crashed", StringComparison.Ordinal)
+            && w.Contains("ImportError: no module named x", StringComparison.Ordinal) && !w.Contains(Environment.NewLine, StringComparison.Ordinal));
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
     public async Task A_finished_run_releases_its_process_so_the_run_folder_is_deleted()
     {
         _api.Assignments.Enqueue(Assignment());

@@ -522,7 +522,15 @@ public sealed class WorkLoop : IAsyncDisposable
 
         var (reason, exitCode) = ClassifyExit(run, exit, loopToken);
         var logTail = LogSanitizer.Tail(exit?.OutputTail ?? string.Empty, LogTailMaxBytes);
-        _log.Warning($"job {assignment.JobId} stopped without reporting: {reason}");
+        // The worker's last words, already sanitized, also go to the connector's own log: without them a crash on a user's machine says only
+        // "crashed". One line, at most 1500 characters.
+        var lastOutput = logTail.Length == 0 ? string.Empty : "; its last output: " + string.Join(" | ", logTail.Split('\n', StringSplitOptions.RemoveEmptyEntries)).Replace("\r", string.Empty);
+        if (lastOutput.Length > 1500)
+        {
+            lastOutput = lastOutput[^1500..];
+        }
+
+        _log.Warning($"job {assignment.JobId} stopped without reporting: {reason}{lastOutput}");
         await ReportStoppedAsync(run, exitCode, reason, logTail, loopToken).ConfigureAwait(false);
     }
 

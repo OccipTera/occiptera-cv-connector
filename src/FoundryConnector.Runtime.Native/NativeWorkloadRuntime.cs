@@ -195,6 +195,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         }
 
         var runFolder = Path.Combine(_paths.Runs, attemptId);
+        // A retry of the same attempt, or a crash that left its folder, starts from nothing: the folder is the connector's own and holds only
+        // what an earlier start of this attempt wrote (the first real run failed its retry with "the destination of a layer must be a new folder").
+        DeleteFolderQuietly(runFolder);
         Directory.CreateDirectory(runFolder);
         Directory.CreateDirectory(Path.Combine(runFolder, "tmp"));
         try

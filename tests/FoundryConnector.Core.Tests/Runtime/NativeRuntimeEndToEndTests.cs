@@ -96,6 +96,20 @@ public sealed class NativeRuntimeEndToEndTests : IDisposable
     }
 
     [Fact]
+    public async Task A_retry_of_the_same_attempt_starts_again_over_the_folder_the_first_start_left()
+    {
+        await _runtime.EnsureBundleAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var key = await File.ReadAllTextAsync(Path.Combine(Fixture, "code.key"));
+
+        // The first start crashes and its folder is left behind (the process was not disposed).
+        await _runtime.StartAsync(Assignment(key), CancellationToken.None);
+        var second = await _runtime.StartAsync(Assignment(key), CancellationToken.None);
+
+        Assert.True(Directory.Exists(Path.Combine(_paths.Runs, "01J1ATTEMPT", "code")));
+        await second.DisposeAsync();
+    }
+
+    [Fact]
     public async Task StartAsync_builds_the_worker_from_the_verified_bundle_and_dispose_deletes_the_run_folder()
     {
         await _runtime.EnsureBundleAsync("tracking", "1.2.0", null, CancellationToken.None);
