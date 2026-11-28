@@ -12,6 +12,7 @@ public sealed class PipeServerIdentityTests
     private static readonly SecurityIdentifier System = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier Service = new("S-1-5-80-1-2-3-4-5");
     private static readonly SecurityIdentifier Me = new("S-1-5-21-1-2-3-1001");
+    private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier Stranger = new("S-1-5-21-1-2-3-1002");
 
     [Fact]
@@ -22,9 +23,10 @@ public sealed class PipeServerIdentityTests
             return;
         }
 
-        Assert.True(PipeServerPolicy.IsTrusted(System, System, Service, Me));
-        Assert.True(PipeServerPolicy.IsTrusted(Service, System, Service, Me));
-        Assert.True(PipeServerPolicy.IsTrusted(Me, System, Service, Me));
+        Assert.True(PipeServerPolicy.IsTrusted(System, System, Service, Me, Admins));
+        Assert.True(PipeServerPolicy.IsTrusted(Service, System, Service, Me, Admins));
+        Assert.True(PipeServerPolicy.IsTrusted(Me, System, Service, Me, Admins));
+        Assert.True(PipeServerPolicy.IsTrusted(Admins, System, Service, Me, Admins));
     }
 
     [Fact]
@@ -35,7 +37,7 @@ public sealed class PipeServerIdentityTests
             return;
         }
 
-        Assert.False(PipeServerPolicy.IsTrusted(Stranger, System, Service, Me));
+        Assert.False(PipeServerPolicy.IsTrusted(Stranger, System, Service, Me, Admins));
     }
 
     private sealed class Control : IConnectorControl

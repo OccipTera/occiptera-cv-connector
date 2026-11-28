@@ -81,6 +81,35 @@ public sealed class ControlAdapterTests : IDisposable
     }
 
     [Fact]
+    public void A_wrong_used_or_expired_code_is_one_message_whatever_the_server_says()
+    {
+        var message = PairFailure.Describe(new ConnectorApiException(400, "connector.pairing_code_invalid", "details the person must not see"));
+
+        Assert.Equal(PairFailure.WrongOrExpiredCode, message);
+        Assert.DoesNotContain("details", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(429, PairFailure.TooManyTries)]
+    [InlineData(426, PairFailure.UpdateRequired)]
+    [InlineData(500, PairFailure.Refused)]
+    public void Other_refusals_say_what_to_do(int status, string expected) =>
+        Assert.Equal(expected, PairFailure.Describe(new ConnectorApiException(status, "x", "y")));
+
+    [Fact]
+    public async Task A_rejected_code_comes_back_as_a_failed_outcome_with_words_and_stores_nothing()
+    {
+        _secrets.Credential = null;
+        _api.PairAnswer = null; // the fake API then answers 400, as the server does for a bad code
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(PairFailure.Refused, outcome.Message);
+        Assert.Null(_secrets.Credential);
+    }
+
+    [Fact]
     public async Task Pair_stores_the_credential_and_never_returns_it()
     {
         _secrets.Credential = null;

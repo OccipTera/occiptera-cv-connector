@@ -160,6 +160,8 @@ public sealed class PairingViewModel
             return null;
         }
 
-        return $"Found {string.Join(", ", gpus.Select(g => $"{g.Name} ({g.VramMb / 1024} GB)"))}";
+        var driver = gpus.Select(g => g.Driver).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d));
+        var found = $"Found {string.Join(", ", gpus.Select(g => $"{g.Name} ({g.VramMb / 1024} GB)"))}";
+        return driver is null ? found : $"{found}, driver {driver}";
     }
 }

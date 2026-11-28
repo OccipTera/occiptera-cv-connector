@@ -1,10 +1,9 @@
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using FoundryConnector.Paths;
 using FoundryConnector.Service;
-using Microsoft.Win32.SafeHandles;
 
 namespace FoundryConnector.Platform.Ipc;
 
@@ -12,96 +11,43 @@ namespace FoundryConnector.Platform.Ipc;
 public sealed class UntrustedPipeServerException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Who may answer on the control pipe, as seen by a client (06 section 2). Pipe names are shared by every user of the machine, and the service starts
-/// delayed, so another program could create the pipe first and wait for the tray to hand it a pairing code. The client therefore asks the operating
-/// system which account runs the process on the other end and accepts only the connector's own identities.
+/// Who may own the control pipe, as seen by a client (06 section 2). Pipe names are shared by every user of the machine, and the service starts
+/// delayed, so another program could create the pipe first and wait for the tray to hand it a pairing code. The pipe object records who created it,
+/// and that owner cannot be set to another account without administrator rights, so the client accepts only the connector's own identities.
 /// </summary>
 public static class PipeServerPolicy
 {
-    /// <summary>True when the server's account is SYSTEM, the service's own virtual account, or the account the client runs as (the foreground
-    /// <c>run</c> case).</summary>
-    public static bool IsTrusted(SecurityIdentifier server, SecurityIdentifier system, SecurityIdentifier serviceAccount, SecurityIdentifier currentUser) =>
-        server == system || server == serviceAccount || server == currentUser;
+    /// <summary>True when the pipe's owner is SYSTEM, the service's own virtual account, the account the client runs as (the foreground
+    /// <c>run</c> case) or the Administrators group (an elevated administrator's default owner, who could do anything anyway).</summary>
+    public static bool IsTrusted(
+        SecurityIdentifier owner, SecurityIdentifier system, SecurityIdentifier serviceAccount, SecurityIdentifier currentUser, SecurityIdentifier administrators) =>
+        owner == system || owner == serviceAccount || owner == currentUser || owner == administrators;
 }
 
 [SupportedOSPlatform("windows")]
-public static partial class PipeServerIdentity
+public static class PipeServerIdentity
 {
-    /// <summary>Throws <see cref="UntrustedPipeServerException"/> unless the process behind the connected pipe is a trusted identity.</summary>
+    /// <summary>Throws <see cref="UntrustedPipeServerException"/> unless the pipe a client connected to was created by a trusted identity.</summary>
     public static void Verify(NamedPipeClientStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var processId))
+        SecurityIdentifier? owner;
+        try
         {
-            throw new UntrustedPipeServerException("the program on the connector's pipe could not be identified");
+            owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
         }
-
-        // The process list of the terminal services names the owner of every process to every user; a process token would not be readable for a
-        // service account from a standard user's session.
-        var account = OwnerOf(processId)
-            ?? throw new UntrustedPipeServerException("the program on the connector's pipe could not be identified");
+        catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or IOException or PrivilegeNotHeldException)
+        {
+            throw new UntrustedPipeServerException("the owner of the connector's pipe could not be read");
+        }
 
         using var me = WindowsIdentity.GetCurrent();
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
         var service = DataFolderSecurity.ServiceSid(ScCommands.ServiceName);
-        if (me.User is null || !PipeServerPolicy.IsTrusted(account, system, service, me.User))
+        if (owner is null || me.User is null || !PipeServerPolicy.IsTrusted(owner, system, service, me.User, administrators))
         {
-            throw new UntrustedPipeServerException("the program on the connector's pipe is not the connector service");
+            throw new UntrustedPipeServerException("the connector's pipe was not created by the connector service");
         }
     }
-
-    private static SecurityIdentifier? OwnerOf(uint processId)
-    {
-        if (!WTSEnumerateProcessesW(IntPtr.Zero, 0, 1, out var list, out var count))
-        {
-            return null;
-        }
-
-        try
-        {
-            var size = Marshal.SizeOf<WtsProcessInfo>();
-            for (var i = 0; i < count; i++)
-            {
-                var info = Marshal.PtrToStructure<WtsProcessInfo>(list + (i * size));
-                if (info.ProcessId == processId)
-                {
-                    return info.UserSid == IntPtr.Zero ? null : new SecurityIdentifier(info.UserSid);
-                }
-            }
-
-            return null;
-        }
-        finally
-        {
-            WTSFreeMemory(list);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WtsProcessInfo
-    {
-        public uint SessionId;
-        public uint ProcessId;
-        public IntPtr ProcessName;
-        public IntPtr UserSid;
-        public uint NumberOfThreads;
-        public uint HandleCount;
-        public uint PagefileUsage;
-        public uint PeakPagefileUsage;
-        public uint WorkingSetSize;
-        public uint PeakWorkingSetSize;
-        public long UserTime;
-        public long KernelTime;
-    }
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint serverProcessId);
-
-    [LibraryImport("wtsapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool WTSEnumerateProcessesW(IntPtr server, uint reserved, uint version, out IntPtr processInfo, out uint count);
-
-    [LibraryImport("wtsapi32.dll")]
-    private static partial void WTSFreeMemory(IntPtr memory);
 }
