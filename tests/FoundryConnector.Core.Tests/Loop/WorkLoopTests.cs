@@ -426,6 +426,22 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stopped_report_for_a_run_the_server_already_ended_is_not_an_error()
+    {
+        _api.StoppedError = new ConnectorApiException(404, "http.404", "connector not found");
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(1, false, false, "worker reported its own failure"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        await WaitUntilAsync(() => _log.Infos.Any(i => i.Contains("had already ended on the server", StringComparison.Ordinal)));
+        Assert.Empty(_log.Fatals);
+        Assert.Null(_loop.Snapshot.LastError);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
     public async Task A_process_killed_by_the_wall_clock_is_reported_as_timeout()
     {
         _api.Assignments.Enqueue(Assignment());
