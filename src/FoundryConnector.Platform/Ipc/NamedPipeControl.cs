@@ -77,11 +77,25 @@ public sealed class NamedPipeControlServer(string pipeName, ControlDispatcher di
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        var first = true;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var pipe = NamedPipeServerStreamAcl.Create(
-                pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous, 4096, 4096, BuildSecurity());
+            // The first instance must be the one that creates the name: if another program got there first, the service says so and does not
+            // pretend to listen (clients also check who answers, see PipeServerIdentity).
+            var options = first ? PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance : PipeOptions.Asynchronous;
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = NamedPipeServerStreamAcl.Create(
+                    pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                    options, 4096, 4096, BuildSecurity());
+            }
+            catch (Exception ex) when (first && ex is UnauthorizedAccessException or IOException)
+            {
+                throw new InvalidOperationException("The connector's control pipe name is already taken by another program.", ex);
+            }
+
+            first = false;
             try
             {
                 await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -156,6 +170,12 @@ public static class NamedPipeControlClient
         limit.CancelAfter(timeout);
         await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(limit.Token).ConfigureAwait(false);
+        if (OperatingSystem.IsWindows())
+        {
+            // Nothing, least of all a pairing code, is sent before the program on the other end is known to be the connector.
+            PipeServerIdentity.Verify(pipe);
+        }
+
         await pipe.WriteAsync(Encoding.UTF8.GetBytes(requestLine + "\n"), limit.Token).ConfigureAwait(false);
         await pipe.FlushAsync(limit.Token).ConfigureAwait(false);
         return await LineReader.ReadLineAsync(pipe, limit.Token).ConfigureAwait(false) ?? string.Empty;
