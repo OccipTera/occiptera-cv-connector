@@ -35,6 +35,11 @@ public static class PipeClient
             answerLine = await NamedPipeControlClient.CallAsync(Defaults.PipeName, line, Defaults.PipeTimeout, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (FoundryConnector.Platform.Ipc.UntrustedPipeServerException ex)
+        {
+            // Something is on the pipe, and it is not the connector: say so, never "not running" and never send it anything.
+            return new PipeResult(false, false, "A program is using the connector's pipe name and is not the connector service (" + ex.Message + ").", null);
+        }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException or
                                    InvalidOperationException or System.ComponentModel.Win32Exception)
         {
