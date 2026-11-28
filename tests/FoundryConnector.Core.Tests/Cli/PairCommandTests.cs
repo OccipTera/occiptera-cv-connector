@@ -6,6 +6,8 @@ namespace FoundryConnector.Core.Tests.Cli;
 /// The pairing code and the default API address (Q35): the code is 8 characters, the dash optional, case-insensitive, and
 /// the placeholder default address is refused until the user gives --api.
 /// </summary>
+// The tests of one collection never run at the same time: they share the command line's static pipe transport.
+[Collection("PipeClient")]
 public sealed class PairCommandTests : IDisposable
 {
     private readonly FakeStreams _streams = new();

@@ -119,8 +119,10 @@ public sealed class NamedPipeControlServer(string pipeName, ControlDispatcher di
                 // A caller that does not finish its request in a few seconds is cut off: a stuck client must not hold the service.
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 limit.CancelAfter(TimeSpan.FromSeconds(15));
-                var caller = resolver.Resolve(pipe);
                 var line = await LineReader.ReadLineAsync(pipe, limit.Token).ConfigureAwait(false);
+                // Windows can only name the client of a pipe after the server has read from it (ImpersonateNamedPipeClient fails before that), so
+                // the caller is identified after the request is read and before anything in it is acted on.
+                var caller = resolver.Resolve(pipe);
                 var answer = line is null
                     ? "{\"ok\":false,\"error\":\"The request is too large.\"}"
                     : await dispatcher.HandleAsync(line, caller, limit.Token).ConfigureAwait(false);

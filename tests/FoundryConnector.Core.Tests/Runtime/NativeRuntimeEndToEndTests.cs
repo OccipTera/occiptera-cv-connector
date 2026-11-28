@@ -125,8 +125,8 @@ public sealed class NativeRuntimeEndToEndTests : IDisposable
         var codeFolder = spec.Environment["PYTHONPATH"].Split(';')[0];
         Assert.Equal(Path.Combine(_paths.Runs, "01J1ATTEMPT", "code"), codeFolder);
         Assert.Equal("compiled worker code", await File.ReadAllTextAsync(Path.Combine(codeFolder, "tracking_worker", "main.pyd")));
-        Assert.Contains("-m", spec.Arguments);
-        Assert.Contains("tracking_worker.main", spec.Arguments);
+        Assert.Contains("-c", spec.Arguments);
+        Assert.Contains("import tracking_worker.main as m; m.main()", spec.Arguments);
 
         await process.DisposeAsync();
         Assert.False(Directory.Exists(Path.Combine(_paths.Runs, "01J1ATTEMPT")), "disposing the process deletes the run folder");
