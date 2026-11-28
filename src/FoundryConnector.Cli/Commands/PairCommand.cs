@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FoundryConnector.Api;
 using FoundryConnector.Config;
 using FoundryConnector.Http;
@@ -36,14 +37,30 @@ public sealed class PairCommand : Command
             .ConfigureAwait(false);
         if (pipe.ServicePresent)
         {
-            if (pipe.Ok)
+            if (!pipe.Ok)
             {
-                context.Write($"Paired as {name}.");
-                return ExitCodes.Ok;
+                context.Error(pipe.Error ?? "The pairing failed.");
+                return ExitCodes.Failed;
             }
 
-            context.Error(pipe.Error ?? "The pairing failed.");
-            return ExitCodes.Failed;
+            // The pipe answered, which says nothing about the pairing: its outcome is in the data (a wrong or used code is an answer, not an error).
+            var outcome = pipe.Data is { ValueKind: System.Text.Json.JsonValueKind.Object } data
+                ? data.Deserialize<PairOutcome>(PipeJson.Options)
+                : null;
+            if (outcome is null)
+            {
+                context.Error("The service's answer is not understood.");
+                return ExitCodes.Failed;
+            }
+
+            if (!outcome.Ok)
+            {
+                context.Error(string.IsNullOrWhiteSpace(outcome.Message) ? "The pairing failed." : outcome.Message);
+                return ExitCodes.Failed;
+            }
+
+            context.Write($"Paired as {outcome.AccountName ?? name}.");
+            return ExitCodes.Ok;
         }
 
         context.Error(PipeClient.NotRunningMessage);
