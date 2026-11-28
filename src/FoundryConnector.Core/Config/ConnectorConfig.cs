@@ -16,7 +16,8 @@ public sealed record ConnectorConfig(
     int CacheMaxGb,
     bool PowerAllowOnBattery,
     string? Proxy,
-    string Runtime)
+    string Runtime,
+    string? WebUrl = null)
 {
     /// <summary>
     /// The defaults a missing file gives (04 section 2): no GPUs excluded, no workloads excluded, one run at a time,

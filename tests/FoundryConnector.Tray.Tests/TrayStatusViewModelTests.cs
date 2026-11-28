@@ -20,6 +20,16 @@ public sealed class TrayStatusViewModelTests
         gpus ?? [new GpuStatus("GeForce RTX 3090", 24576, 21504)], run, preparing, attention, "0.1.0");
 
     [Fact]
+    public void Open_foundry_is_offered_only_when_the_service_knows_the_web_address()
+    {
+        var without = new TrayStatusViewModel(Status(ConnectorState.Idle));
+        var with = new TrayStatusViewModel(Status(ConnectorState.Idle) with { WebUrl = "https://app.example.com/" });
+
+        Assert.False(without.Menu.CanOpenFoundry);
+        Assert.True(with.Menu.CanOpenFoundry);
+    }
+
+    [Fact]
     public void Not_paired_says_so_and_offers_to_pair()
     {
         var view = new TrayStatusViewModel(Status(ConnectorState.NotPaired));

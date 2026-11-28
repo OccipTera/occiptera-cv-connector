@@ -129,6 +129,19 @@ public class ConfigSetterTests : IDisposable
     public void Dispose() => GC.SuppressFinalize(this);
 
     [Fact]
+    public async Task The_web_address_must_be_https_and_an_empty_value_clears_it()
+    {
+        await _setter.SetAsync("webUrl", "https://app.example.com", CancellationToken.None);
+        Assert.Equal("https://app.example.com/", _store.Config.WebUrl);
+
+        await Assert.ThrowsAsync<ConfigSettingException>(() => _setter.SetAsync("webUrl", "http://app.example.com", CancellationToken.None));
+        await Assert.ThrowsAsync<ConfigSettingException>(() => _setter.SetAsync("webUrl", "calc.exe", CancellationToken.None));
+
+        await _setter.SetAsync("webUrl", "", CancellationToken.None);
+        Assert.Null(_store.Config.WebUrl);
+    }
+
+    [Fact]
     public async Task Gpu_allow_accepts_uuids_and_indexes_and_stores_uuids()
     {
         await _setter.SetAsync("gpu.allow", "0, GPU-BBB", CancellationToken.None);

@@ -18,7 +18,7 @@ public sealed class JsonConfigStore(IPaths paths) : IConfigStore
     private static readonly string[] KnownKeys =
     [
         "apiBaseUrl", "machineName", "paused", "allowedGpuUuids", "minFreeVramMb", "workloads",
-        "concurrency", "scratchDir", "cacheMaxGb", "powerAllowOnBattery", "proxy", "runtime",
+        "concurrency", "scratchDir", "cacheMaxGb", "powerAllowOnBattery", "proxy", "runtime", "webUrl",
     ];
 
     private readonly IPaths _paths = paths;
@@ -72,7 +72,8 @@ public sealed class JsonConfigStore(IPaths paths) : IConfigStore
             Proxy: root["proxy"] is JsonNode proxy && proxy.GetValueKind() == JsonValueKind.String
                 ? proxy.GetValue<string>()
                 : defaults.Proxy,
-            Runtime: StringProperty(root, "runtime", defaults.Runtime));
+            Runtime: StringProperty(root, "runtime", defaults.Runtime),
+            WebUrl: WebAddress.OrNull(root["webUrl"] is JsonNode web && web.GetValueKind() == JsonValueKind.String ? web.GetValue<string>() : null));
     }
 
     public async Task SaveAsync(ConnectorConfig config, CancellationToken cancellationToken)
@@ -120,6 +121,7 @@ public sealed class JsonConfigStore(IPaths paths) : IConfigStore
         root["powerAllowOnBattery"] = config.PowerAllowOnBattery;
         root["proxy"] = config.Proxy;
         root["runtime"] = config.Runtime;
+        root["webUrl"] = config.WebUrl;
 
         var directory = Path.GetDirectoryName(FilePath)!;
         Directory.CreateDirectory(directory);
