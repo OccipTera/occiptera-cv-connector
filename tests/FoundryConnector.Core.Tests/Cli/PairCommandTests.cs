@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FoundryConnector.Cli;
+using FoundryConnector.Ipc;
 
 namespace FoundryConnector.Core.Tests.Cli;
 
@@ -14,12 +16,51 @@ public sealed class PairCommandTests : IDisposable
 
     public void Dispose()
     {
+        if (_previousTransport is not null)
+        {
+            PipeClient.Transport = _previousTransport;
+        }
+
         _streams.Dispose();
         GC.SuppressFinalize(this);
     }
 
     private Task<int> Dispatch(params string[] args) =>
         Program.DispatchAsync(args, CancellationToken.None, _streams.Out, _streams.Err);
+
+    private Func<string, object?, CancellationToken, Task<PipeResult>>? _previousTransport;
+
+    private void ServiceAnswers(PairOutcome outcome)
+    {
+        _previousTransport ??= PipeClient.Transport;
+        var data = JsonSerializer.SerializeToElement(outcome, PipeJson.Options);
+        PipeClient.Transport = (_, _, _) => Task.FromResult(new PipeResult(true, true, null, data));
+    }
+
+    [Fact]
+    public async Task A_pairing_the_service_refuses_is_reported_and_is_not_a_success()
+    {
+        // The pipe call itself works (Ok), but the outcome in its data says the code was not accepted. The first real install printed "Paired"
+        // for a wrong code because only the pipe's Ok was read.
+        ServiceAnswers(new PairOutcome(false, "That code is not valid, or it has been used or has expired.", null));
+
+        var code = await Dispatch("pair", "ABCD2345", "--api", "https://api.example.com");
+
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("not valid", _streams.ErrText);
+        Assert.DoesNotContain("Paired", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task A_pairing_the_service_accepts_names_the_machine()
+    {
+        ServiceAnswers(new PairOutcome(true, "Paired as Desk PC", "Desk PC"));
+
+        var code = await Dispatch("pair", "ABCD2345", "--api", "https://api.example.com", "--name", "Desk PC");
+
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.Contains("Paired as Desk PC.", _streams.OutText);
+    }
 
     [Theory]
     [InlineData("ab-cd-ef-12", "ABCDEF12")]
