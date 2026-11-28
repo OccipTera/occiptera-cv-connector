@@ -14,15 +14,17 @@ public sealed partial class WindowsPowerRequest : IPowerRequest
     private const uint EsContinuous = 0x80000000;
     private const uint EsSystemRequired = 0x00000001;
 
+    /// <summary>The Windows SYSTEM_POWER_STATUS: four bytes then two 32-bit values, 12 bytes in all. The operating system writes all of it, so a
+    /// smaller declaration corrupts memory (it did, with 16-bit values: the first real run crashed with an access violation).</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct SystemPowerStatus
+    internal struct SystemPowerStatus
     {
         public byte ACLineStatus;
         public byte BatteryFlag;
         public byte BatteryLifePercent;
         public byte SystemStatusFlag;
-        public ushort BatteryLifeTime;
-        public ushort BatteryFullLifeTime;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -41,7 +43,7 @@ public sealed partial class WindowsPowerRequest : IPowerRequest
         }
 
         // The state is per thread: a dedicated thread holds it for the life of the run, and disposing the hold ends the thread.
-        using var release = new CancellationTokenSource();
+        var release = new CancellationTokenSource();
         var thread = new Thread(() =>
         {
             SetThreadExecutionState(EsContinuous | EsSystemRequired);
@@ -82,6 +84,7 @@ public sealed partial class WindowsPowerRequest : IPowerRequest
             _disposed = true;
             release.Cancel();
             thread.Join(TimeSpan.FromSeconds(5));
+            release.Dispose();
         }
     }
 
