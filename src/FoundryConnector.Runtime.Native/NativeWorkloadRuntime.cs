@@ -27,6 +27,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
     private readonly IProcessSandbox _sandbox;
     private readonly string _platform;
     private readonly string? _proxy;
+    private readonly Func<long> _installedRamMb;
 
     private readonly ConcurrentDictionary<(string Role, string Version), BundleManifest> _verified = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _ensuring = new();
@@ -45,7 +46,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         IReadOnlyList<string> roles,
         string? proxy = null,
         int maxParallelRanges = LayerDownloader.DefaultMaxParallel,
-        IClock? clock = null)
+        IClock? clock = null,
+        Func<long>? installedRamMb = null)
     {
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(http);
@@ -61,6 +63,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         _sandbox = sandbox;
         _platform = platform;
         _proxy = proxy;
+        _installedRamMb = installedRamMb ?? (() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024));
         Roles = roles.Distinct(StringComparer.Ordinal).ToList();
     }
 
@@ -231,6 +234,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
                 CacheFolder: _paths.RoleCache(assignment.Runtime.Role),
                 ModelFolder: _paths.RoleModels(assignment.Runtime.Role));
             var spec = WorkerLauncher.Build(assignment, manifest, paths, new LaunchEnvironment(_platform, _proxy, null));
+            spec = spec with { MemoryLimitMb = MemoryLimitFor(spec.MemoryLimitMb, _installedRamMb()) };
             var process = _sandbox.Start(spec);
             return new RunProcess(process, runFolder);
         }
@@ -240,6 +244,19 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
             DeleteFolderQuietly(runFolder);
             throw;
         }
+    }
+
+    /// <summary>
+    /// What the server names as a run's memory is the least the workload needs (a figure for choosing a machine), not a ceiling. The sandbox lets a run
+    /// use half as much again as the number it is given, so a worker that needed more than that for a long video was killed (the first 500-frame
+    /// run died loading its frames). The cap is raised so that the sandbox allows about three quarters of the machine's memory, and never lowered.
+    /// </summary>
+    internal static int MemoryLimitFor(int requestedMb, long installedRamMb)
+    {
+        const double sandboxHeadroom = 1.5;
+        const double shareOfTheMachine = 0.75;
+        var ceiling = (long)(installedRamMb * shareOfTheMachine / sandboxHeadroom);
+        return (int)Math.Min(int.MaxValue, Math.Max(requestedMb, ceiling));
     }
 
     private async Task<byte[]> DownloadSmallAsync(string url, int maxBytes, CancellationToken cancellationToken)

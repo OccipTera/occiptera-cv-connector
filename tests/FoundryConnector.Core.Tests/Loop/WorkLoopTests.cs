@@ -426,17 +426,13 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
-    public async Task A_stopped_report_for_a_run_the_server_already_ended_is_not_an_error()
+    public async Task A_finished_run_releases_its_process_so_the_run_folder_is_deleted()
     {
-        _api.StoppedError = new ConnectorApiException(404, "http.404", "connector not found");
         _api.Assignments.Enqueue(Assignment());
         var done = RunLoop();
         await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
-        _runtime.Processes[0].Exit(new ProcessExit(1, false, false, "worker reported its own failure"));
-        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
-        await WaitUntilAsync(() => _log.Infos.Any(i => i.Contains("had already ended on the server", StringComparison.Ordinal)));
-        Assert.Empty(_log.Fatals);
-        Assert.Null(_loop.Snapshot.LastError);
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, string.Empty));
+        await WaitUntilAsync(() => _runtime.Processes[0].Disposed);
         _cts.Cancel();
         await CompleteAsync(done);
     }
@@ -780,6 +776,22 @@ public class WorkLoopTests : IDisposable
         Assert.DoesNotContain("eyJhbGci", text, StringComparison.Ordinal);
         Assert.DoesNotContain("abcdefghijklmnop", text, StringComparison.Ordinal);
         Assert.Contains("<hidden>", text, StringComparison.Ordinal);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_stopped_report_for_a_run_the_server_already_ended_is_not_an_error()
+    {
+        _api.StoppedError = new ConnectorApiException(404, "http.404", "connector not found");
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(1, false, false, "worker reported its own failure"));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        await WaitUntilAsync(() => _log.Infos.Any(i => i.Contains("had already ended on the server", StringComparison.Ordinal)));
+        Assert.Empty(_log.Fatals);
+        Assert.Null(_loop.Snapshot.LastError);
         _cts.Cancel();
         await CompleteAsync(done);
     }

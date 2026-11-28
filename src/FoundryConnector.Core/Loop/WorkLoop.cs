@@ -450,6 +450,16 @@ public sealed class WorkLoop : IAsyncDisposable
         finally
         {
             powerHold?.Dispose();
+            // The run is over: releasing its process deletes the run folder, which holds the decrypted code. Whatever the exit.
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Warning($"the run folder of job {assignment.JobId} could not be cleaned up: {Describe(ex)}");
+            }
+
             _runs.TryRemove(assignment.AttemptId, out _);
             lock (_watchesGate)
             {

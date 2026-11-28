@@ -9,6 +9,8 @@ namespace FoundryConnector.Core.Tests.Cli;
 /// and the last error; nothing of the credential can appear, because the pipe's types have no field for it. With no service
 /// the command says so and exits 3.
 /// </summary>
+// The tests of one collection never run at the same time: they share the command line's static pipe transport.
+[Collection("PipeClient")]
 public sealed class StatusCommandTests : IDisposable
 {
     private readonly FakeStreams _streams = new();
