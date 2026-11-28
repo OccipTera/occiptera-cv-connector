@@ -110,6 +110,18 @@ public sealed class ControlAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task Pairing_keeps_the_web_address_the_server_sent_and_ignores_one_that_is_not_https()
+    {
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com", "https://app.example.com");
+        await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        Assert.Equal("https://app.example.com/", _configStore.Config.WebUrl);
+
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com", "http://evil.example.com");
+        await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        Assert.Equal("https://app.example.com/", _configStore.Config.WebUrl); // the earlier good value stays
+    }
+
+    [Fact]
     public async Task Pair_stores_the_credential_and_never_returns_it()
     {
         _secrets.Credential = null;
