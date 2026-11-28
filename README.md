@@ -5,9 +5,54 @@ training on their NVIDIA GPU instead of the cloud. It pairs once with a code fro
 API over HTTPS (nothing connects in), takes the work the API gives it, runs it in a sandboxed worker process from a signed
 runtime bundle, and reports back. The results land in the app exactly as if the cloud had run them.
 
-- **Design:** the workspace's `docs/design/local-compute/` (04 is this program; 02 is the API it calls; 06 is security).
-- **Stack:** .NET 10 (C#); on Windows a Windows Service, a WinForms tray and a WiX installer; on Linux a systemd service.
-- **Status:** the repository was just created; the solution, the service, the tray and the installer follow in pull requests.
+- **Design:** the workspace's `docs/design/local-compute/` (04 is this program; 02 is the API it calls; 06 is security; 10 is the bundle format).
+- **Stack:** .NET 10 (C#). On Windows: a Windows service, a WinForms tray with a first-run pairing window, and a WiX installer. Linux (systemd, sandbox) is not built yet.
+- **Status:** the connector, its command line, the tray and the installer are built and tested with fakes. It has not yet run a real job on a real GPU: that is the next step.
+
+## Using it
+
+```
+foundry-connector pair <code> [--api https://...]   pair this computer with the code from the web app (My machines)
+foundry-connector run                               run the service loop in the foreground (the Windows service runs: run --service)
+foundry-connector status [--json]                   account, state, GPUs, current run, last error
+foundry-connector pause | resume                    stop or start taking new work (a running job continues)
+foundry-connector doctor [--json]                   check the driver, disk, API, credential, version and bundles, with a fix for each failure
+foundry-connector config set <key> <value>          gpu.allow, gpu.minFreeVramMb, workloads, concurrency, scratchDir, cache.maxGb,
+                                                    power.allowOnBattery, proxy, runtime, webUrl
+foundry-connector logs [--follow]                   the connector's log file
+foundry-connector install | uninstall               register or remove the Windows service (needs an elevated terminal)
+foundry-connector unpair                            forget this machine (needs an elevated terminal)
+```
+
+Exit codes: 0 ok, 1 a failed check or operation, 2 wrong usage, 3 the service is not running, 4 needs administrator rights.
+
+Normal users do not use the command line: the MSI installs the service, the tray (an icon by the clock) and the first-run window, and
+pairing is pasting the code there.
+
+## Building and trying it
+
+```
+dotnet build -warnaserror
+dotnet test
+build/publish.ps1 -Version 0.1.0      # Windows: single-file executables and the MSI in build/
+```
+
+To try it against a local API without the installer: build a bundle with `scripts/bundle/build_local.py` in the infrastructure repository (it signs
+with a throwaway key), then
+
+```
+foundry-connector run --dev --api http://localhost:8000 --trusted-key-file <build-local>/dev-keys/public-key.b64
+```
+
+`--dev` announces itself in the log on every start; without it an http address, a loopback address and a user-supplied key file are refused.
+
+## How it stays safe
+
+- Outbound HTTPS only; the tray talks to the service over a local pipe that only people signed in at the machine can open, and both sides check who
+  is on the other end.
+- Only a signed runtime bundle is ever run: the manifest signature, each layer's SHA-256 and the version are checked before anything is unpacked, and
+  the worker is started in a sandbox with a clean environment, its run folder deleted afterwards.
+- A credential, run token or bundle key is a `Secret` that prints as `<hidden>`; the log is sanitized.
 
 Rules for working here are in the workspace: `docs/repositories/occiptera-cv-connector.md`. This repository carries no assistant
 instruction files.
