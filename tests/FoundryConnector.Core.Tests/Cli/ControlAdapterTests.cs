@@ -3,6 +3,7 @@ using FoundryConnector.Cli.Host;
 using FoundryConnector.Config;
 using FoundryConnector.Core.Tests.Fakes;
 using FoundryConnector.Doctor;
+using FoundryConnector.Http;
 using FoundryConnector.Ipc;
 using FoundryConnector.Platform;
 using FoundryConnector.Security;
@@ -48,6 +49,7 @@ public sealed class ControlAdapterTests : IDisposable
     }
 
     private readonly FakeClock _clock = new();
+    private readonly ApiAddress _address = new(new Uri("https://placeholder.example"));
     private readonly PairingApi _api = new();
     private readonly FakeGpuProbe _probe = new();
     private readonly FakeRuntime _runtime = new();
@@ -72,7 +74,7 @@ public sealed class ControlAdapterTests : IDisposable
             _loop, _api, _configStore, _secrets, _probe, "0.1.0",
             new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
                 _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
-            "/tmp/logs");
+            "/tmp/logs", _address, development: false);
     }
 
     public void Dispose()
@@ -97,12 +99,52 @@ public sealed class ControlAdapterTests : IDisposable
         Assert.Equal(expected, PairFailure.Describe(new ConnectorApiException(status, "x", "y")));
 
     [Fact]
+    public async Task Pairing_with_an_address_uses_it_and_afterwards_the_one_the_server_names()
+    {
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.hosted.example");
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example/", CancellationToken.None);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal("https://api.hosted.example/", _address.Current.AbsoluteUri);
+        Assert.Equal("https://api.hosted.example", _configStore.Config.ApiBaseUrl);
+    }
+
+    [Theory]
+    [InlineData("http://api.example.com")]
+    [InlineData("https://127.0.0.1:8000")]
+    [InlineData("not an address")]
+    public async Task An_address_the_service_would_not_start_with_is_refused_before_anything_is_sent(string given)
+    {
+        var before = _address.Current;
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", given, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Empty(_api.Pairs);
+        Assert.Equal(before, _address.Current);
+    }
+
+    [Fact]
+    public async Task A_failed_pairing_puts_the_previous_address_back()
+    {
+        var before = _address.Current;
+        _api.PairAnswer = null; // the server rejects the code
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example", CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(before, _address.Current);
+    }
+
+    [Fact]
     public async Task A_rejected_code_comes_back_as_a_failed_outcome_with_words_and_stores_nothing()
     {
         _secrets.Credential = null;
         _api.PairAnswer = null; // the fake API then answers 400, as the server does for a bad code
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal(PairFailure.Refused, outcome.Message);
@@ -113,11 +155,11 @@ public sealed class ControlAdapterTests : IDisposable
     public async Task Pairing_keeps_the_web_address_the_server_sent_and_ignores_one_that_is_not_https()
     {
         _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com", "https://app.example.com");
-        await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
         Assert.Equal("https://app.example.com/", _configStore.Config.WebUrl);
 
         _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com", "http://evil.example.com");
-        await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
         Assert.Equal("https://app.example.com/", _configStore.Config.WebUrl); // the earlier good value stays
     }
 
@@ -127,7 +169,7 @@ public sealed class ControlAdapterTests : IDisposable
         _secrets.Credential = null;
         _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com");
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", CancellationToken.None);
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
 
         Assert.True(outcome.Ok);
         Assert.Equal(Credential, _secrets.Credential?.Reveal() ?? string.Empty);

@@ -1,6 +1,7 @@
 using FoundryConnector.Api;
 using FoundryConnector.Config;
 using FoundryConnector.Doctor;
+using FoundryConnector.Http;
 using FoundryConnector.Ipc;
 using FoundryConnector.Platform;
 using FoundryConnector.Workloop;
@@ -20,7 +21,9 @@ public sealed class ControlAdapter(
     IGpuProbe probe,
     string version,
     DoctorRunner checks,
-    string logsFolder) : IConnectorControl
+    string logsFolder,
+    ApiAddress address,
+    bool development) : IConnectorControl
 {
     public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
@@ -75,9 +78,24 @@ public sealed class ControlAdapter(
         return Task.FromResult(running);
     }
 
-    public async Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
+    public async Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var previous = address.Current;
+        if (apiBaseUrl is not null)
+        {
+            // An unpaired service has no address of its own: the one given is checked by the same rules a start is (https, not this computer,
+            // unless the service runs in development mode), then used for this pairing.
+            try
+            {
+                address.Current = new Uri(ApiUrlPolicy.Enforce(apiBaseUrl, development));
+            }
+            catch (UsageException ex)
+            {
+                return new PairOutcome(false, ex.Message, null);
+            }
+        }
+
         PairResponse response;
         try
         {
@@ -87,12 +105,20 @@ public sealed class ControlAdapter(
         }
         catch (ConnectorApiException ex)
         {
+            address.Current = previous;
             // The server's own answer, put in words for the person at the window; one message for a wrong, used or expired code (02 section 3).
             return new PairOutcome(false, PairFailure.Describe(ex), null);
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
+            address.Current = previous;
             return new PairOutcome(false, PairFailure.ServerUnreachable, null);
+        }
+
+        // From now on the connector talks to the address the server named.
+        if (Uri.TryCreate(response.ApiBaseUrl, UriKind.Absolute, out var named))
+        {
+            address.Current = named;
         }
 
         // The credential goes to the secret store and nowhere else; the answer names the machine, never the credential.

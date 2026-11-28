@@ -54,8 +54,9 @@ public interface IConnectorControl
     /// <summary>End the current run as stopped by the user (02 section 5, <c>user_stopped</c>). False when nothing is running.</summary>
     Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken);
 
-    /// <summary>Pair this machine with a code from the web app. The credential is stored by the service; nothing of it comes back.</summary>
-    Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken);
+    /// <summary>Pair this machine with a code from the web app, at <paramref name="apiBaseUrl"/> when one is given (an unpaired service has none of
+    /// its own). The credential is stored by the service; nothing of it comes back.</summary>
+    Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken);
 
     Task UnpairAsync(CancellationToken cancellationToken);
 

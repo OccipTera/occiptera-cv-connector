@@ -56,7 +56,7 @@ public sealed class PipeServerIdentityTests
 
         public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken) => Task.FromResult(false);
 
-        public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken) =>
+        public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) =>
             Task.FromResult(new PairOutcome(true, null, machineName));
 
         public Task UnpairAsync(CancellationToken cancellationToken) => Task.CompletedTask;

@@ -11,6 +11,7 @@ public sealed class ControlDispatcher(IConnectorControl control)
 {
     private const int MaxCodeLength = 32;
     private const int MaxNameLength = 60;
+    private const int MaxApiUrlLength = 512;
 
     public async Task<string> HandleAsync(string requestLine, CallerKind caller, CancellationToken cancellationToken)
     {
@@ -75,7 +76,8 @@ public sealed class ControlDispatcher(IConnectorControl control)
             case Operations.Pair:
             {
                 var (code, name) = (ReadText(request.Args, "code", MaxCodeLength), ReadText(request.Args, "name", MaxNameLength));
-                return Ok(await control.PairAsync(code, name, ct).ConfigureAwait(false));
+                var api = ReadOptionalText(request.Args, "api", MaxApiUrlLength);
+                return Ok(await control.PairAsync(code, name, api, ct).ConfigureAwait(false));
             }
 
             case Operations.Unpair:
@@ -102,6 +104,17 @@ public sealed class ControlDispatcher(IConnectorControl control)
         }
 
         throw new ArgumentException($"{name} is missing or not valid");
+    }
+
+    /// <summary>A text argument that may be absent (null or missing); present, it must be valid, never silently ignored.</summary>
+    private static string? ReadOptionalText(JsonElement? args, string name, int maxLength)
+    {
+        if (args is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
+        {
+            return ReadText(args, name, maxLength);
+        }
+
+        return null;
     }
 
     private static DateTimeOffset? ReadUntil(JsonElement? args)

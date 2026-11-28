@@ -32,7 +32,7 @@ public sealed class PairCommand : Command
             : args.Get("name")!.Trim();
 
         // The running service pairs through the pipe, so the tray and the command line share one code path.
-        var pipe = await PipeClient.CallAsync(Operations.Pair, new { code, name = name }, cancellationToken)
+        var pipe = await PipeClient.CallAsync(Operations.Pair, new { code, name, api = string.IsNullOrWhiteSpace(args.Get("api")) ? null : url }, cancellationToken)
             .ConfigureAwait(false);
         if (pipe.ServicePresent)
         {

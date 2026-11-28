@@ -15,11 +15,17 @@ namespace FoundryConnector.Http;
 /// retried (a timeout is its normal "nothing yet") and neither is any 4xx. A revoked credential and an update-required answer
 /// surface at once, because the connector must stop what it is doing.
 /// </summary>
-public sealed class ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretStore secrets, IClock clock) : IConnectorApi
+public sealed class ConnectorApiClient(ApiAddress address, HttpClient http, ISecretStore secrets, IClock clock) : IConnectorApi
 {
+    /// <summary>A client for one fixed address.</summary>
+    public ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretStore secrets, IClock clock)
+        : this(new ApiAddress(apiBaseUrl), http, secrets, clock)
+    {
+    }
+
     private const int MaxRetries = 3;
 
-    private readonly Uri _apiBaseUrl = apiBaseUrl;
+    private readonly ApiAddress _address = address;
     private readonly HttpClient _http = http;
     private readonly ISecretStore _secrets = secrets;
     private readonly IClock _clock = clock;
@@ -150,7 +156,7 @@ public sealed class ConnectorApiClient(Uri apiBaseUrl, HttpClient http, ISecretS
 
     private async Task<HttpResponseMessage> SendOnceAsync(HttpMethod method, string path, byte[]? payload, bool auth, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, new Uri(_apiBaseUrl.AbsoluteUri.TrimEnd('/') + RoutePrefix + path));
+        using var request = new HttpRequestMessage(method, new Uri(_address.Current.AbsoluteUri.TrimEnd('/') + RoutePrefix + path));
         if (payload is not null)
         {
             request.Content = new ByteArrayContent(payload);

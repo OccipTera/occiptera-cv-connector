@@ -72,7 +72,7 @@ public sealed class ConnectorHostTests : IDisposable
         };
         var doctor = new DoctorRunner(probe, api, secrets, configStore, "0.1.0",
             _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null);
-        var control = new ControlAdapter(loop, api, configStore, secrets, probe, "0.1.0", doctor, paths.Logs);
+        var control = new ControlAdapter(loop, api, configStore, secrets, probe, "0.1.0", doctor, paths.Logs, new FoundryConnector.Http.ApiAddress(new Uri("https://api.example.com")), development: false);
         // The host and the loop share one log, as in production: the test reads both through the fake.
         var host = new ConnectorHost(
             paths, secrets, new HttpClient(), loop, control, withPipe ? new FakeCallerResolver() : null,

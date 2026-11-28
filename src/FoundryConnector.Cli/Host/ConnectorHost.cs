@@ -134,7 +134,8 @@ public sealed class ConnectorHost : IAsyncDisposable
         };
         var http = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         var clock = new RealClock();
-        var api = new ConnectorApiClient(new Uri(url), http, secrets, clock);
+        var address = new ApiAddress(new Uri(url));
+        var api = new ConnectorApiClient(address, http, secrets, clock);
 
         var probe = new NvidiaSmiProbe(new ProcessCommandRunner());
         var sandbox = new ProcessSandbox();
@@ -168,7 +169,7 @@ public sealed class ConnectorHost : IAsyncDisposable
             },
             selfTest: null);
 
-        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs);
+        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development);
         var callerResolver = CreateCallerResolver();
 
         if (options.Development)

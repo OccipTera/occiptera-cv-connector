@@ -44,9 +44,9 @@ public class ControlPipeTests
             return Task.FromResult(true);
         }
 
-        public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
+        public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
         {
-            Calls.Add($"pair:{code}:{machineName}");
+            Calls.Add(apiBaseUrl is null ? $"pair:{code}:{machineName}" : $"pair:{code}:{machineName}@{apiBaseUrl}");
             Paired = true;
             return Task.FromResult(new PairOutcome(true, null, "Test User"));
         }
@@ -121,6 +121,22 @@ public class ControlPipeTests
         Assert.False(unpair.GetProperty("ok").GetBoolean());
         Assert.Contains("administrator", unpair.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("unpair", control.Calls);
+    }
+
+    [Fact]
+    public async Task The_address_given_with_a_pairing_reaches_the_service_and_a_bad_one_is_refused_at_the_door()
+    {
+        var control = new FakeControl(paired: false);
+        var dispatcher = new ControlDispatcher(control);
+
+        var ok = Parse(await dispatcher.HandleAsync(
+            Request("pair", new { code = "K7QM-2XRT", name = "Desk PC", api = "https://api.example.com" }), CallerKind.Interactive, CancellationToken.None));
+        Assert.True(ok.GetProperty("ok").GetBoolean());
+        Assert.Contains("pair:K7QM-2XRT:Desk PC@https://api.example.com", control.Calls);
+
+        var tooLong = Parse(await dispatcher.HandleAsync(
+            Request("pair", new { code = "K7QM-2XRT", name = "Desk PC", api = "https://" + new string('a', 600) }), CallerKind.Interactive, CancellationToken.None));
+        Assert.False(tooLong.GetProperty("ok").GetBoolean());
     }
 
     [Fact]
@@ -201,7 +217,7 @@ public class ControlPipeTests
 
         public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
-        public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+        public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
         public Task UnpairAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
