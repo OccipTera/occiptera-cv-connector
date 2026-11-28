@@ -37,7 +37,7 @@ public sealed class FakeControl : IConnectorControl
         return Task.FromResult(Status.CurrentRun is not null);
     }
 
-    public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
+    public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {
         Calls.Add($"pair:{code}:{machineName}");
         return Task.FromResult(new PairOutcome(PairMessage is null, PairMessage, machineName));
