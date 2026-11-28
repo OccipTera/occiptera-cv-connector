@@ -535,6 +535,12 @@ public sealed class WorkLoop : IAsyncDisposable
         {
             await _api.StoppedAsync(assignment.AttemptId, new StoppedRequest(exitCode, reason, logTail), limit.Token).ConfigureAwait(false);
         }
+        catch (ConnectorApiException ex) when (ex.StatusCode is 404 or 409)
+        {
+            // The server no longer holds this run as active: the worker reported its own end (a failure it told the server about exits non-zero
+            // too), so there is nothing to add. Not an error of the connector's.
+            _log.Info($"job {assignment.JobId} had already ended on the server; the stopped report was not needed");
+        }
         catch (Exception ex)
         {
             _lastError = $"the stopped report for job {assignment.JobId} could not be sent: {Describe(ex)}";

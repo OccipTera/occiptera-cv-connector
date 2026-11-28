@@ -83,8 +83,16 @@ public sealed class FakeConnectorApi : IConnectorApi
         Calls.Add(new ApiCall("stopped", request));
         Stopped.Add(request);
         SettlementTokenWasCancelled.Add(cancellationToken.IsCancellationRequested);
+        if (StoppedError is not null)
+        {
+            throw StoppedError;
+        }
+
         return Task.CompletedTask;
     }
+
+    /// <summary>When set, the stopped report fails with it (after being recorded).</summary>
+    public Exception? StoppedError { get; set; }
 
     public Task<BundleLinks?> GetBundleAsync(string role, string platform, CancellationToken cancellationToken)
     {
