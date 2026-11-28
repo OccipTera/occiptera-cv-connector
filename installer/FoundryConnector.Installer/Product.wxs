@@ -51,11 +51,12 @@
     </UI>
 
     <!-- The tray launch: a commit-phase custom action (it runs after the files are in place), only
-         when the finish page's checkbox is ticked. -->
+         when the finish page's checkbox is ticked. asyncNoWait: the tray runs until the user quits it, and
+         any other return type makes the installation wait for it to exit. -->
     <CustomAction Id="LaunchTray"
                   FileRef="TrayExeFile"
                   ExeCommand=""
-                  Return="ignore"
+                  Return="asyncNoWait"
                   Impersonate="yes"
                   Execute="commit" />
     <InstallExecuteSequence>

@@ -133,7 +133,8 @@ public sealed class TrayForm : Form
         _notifyIcon.Visible = true;
 
         _timer.Tick += async (_, _) => await RefreshAsync();
-        Shown += async (_, _) => await RefreshAsync();
+        // The form is never shown (see SetVisibleCore), so its Shown event never comes: the first refresh waits for its window handle.
+        HandleCreated += (_, _) => BeginInvoke(async () => await RefreshAsync());
         _timer.Start();
     }
 
@@ -186,6 +187,21 @@ public sealed class TrayForm : Form
         {
             _attentionNotified = false;
         }
+    }
+
+    /// <summary>
+    /// Application.Run(form) shows the form it is given, whatever Visible was set to in the constructor, and this one has nothing to show:
+    /// it only owns the notification icon and the menu. Without this the first run put an empty window on the screen (and, started by the
+    /// installer, held the installation until the window was closed).
+    /// </summary>
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!IsHandleCreated)
+        {
+            CreateHandle();
+        }
+
+        base.SetVisibleCore(false);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
