@@ -79,10 +79,13 @@ public sealed class NativeRuntimeEndToEndTests : IDisposable
         await _runtime.EnsureBundleAsync("tracking", "1.2.0", null, CancellationToken.None);
 
         // The base and role layers are unpacked once, by digest; the code layer is verified only, never unpacked.
-        Assert.True(File.Exists(Path.Combine(_paths.Layers, "5c9863f229e7a1dbf920bdb6d2b6d42eb2ec4efb001d4e7658f7dd15e8c609d2", "python", "python.exe")));
-        Assert.True(File.Exists(Path.Combine(_paths.Layers, "8c16181f78c70726358eab23a06e70efc9deaf26e79f1ce93fecc5ef22654c78", "data", "checkpoints", "ckpt.pt")));
+        Assert.True(File.Exists(Path.Combine(_paths.Layers, "5c9863f229e7", "python", "python.exe")));
+        Assert.True(File.Exists(Path.Combine(_paths.Layers, "8c16181f78c7", "data", "checkpoints", "ckpt.pt")));
         var code = File.ReadAllBytes(Path.Combine(Fixture, "code.fcl"));
         Assert.Equal(code, File.ReadAllBytes(Path.Combine(_paths.Layers, "0efa0ad3f48a480a52601ad5201741cb2acfddd08eeda17d692785aa563e619a.fcl")));
+        // An unpacked layer's folder is named by 12 characters of its digest, with the whole digest in a marker (Windows path lengths).
+        Assert.Equal("5c9863f229e7a1dbf920bdb6d2b6d42eb2ec4efb001d4e7658f7dd15e8c609d2",
+            File.ReadAllText(Path.Combine(_paths.Layers, "5c9863f229e7", ".layer-sha256")));
         AssertX.NoFiles(_paths.Layers, "*.part");
         AssertX.NoDirectories(_paths.Layers, "*.tmp");
 
