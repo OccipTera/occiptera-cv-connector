@@ -15,7 +15,7 @@ public sealed class PairCommand : Command
 {
     public override string Name => "pair";
 
-    public override string Usage => "foundry-connector pair <code> [--api https://…] [--name \"Desk PC\"]";
+    public override string Usage => "foundry-connector pair <code> [--api https://…] [--name \"Desk PC\"] [--dev]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {
@@ -26,7 +26,7 @@ public sealed class PairCommand : Command
         }
 
         var code = PairCode.Normalize(args.Positional[0]);
-        var url = ApiUrlPolicy.ResolvePairUrl(args.Get("api"), dev: false);
+        var url = ApiUrlPolicy.ResolvePairUrl(args.Get("api"), dev: args.Has("dev"));
         var name = string.IsNullOrWhiteSpace(args.Get("name"))
             ? Environment.MachineName
             : args.Get("name")!.Trim();
