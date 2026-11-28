@@ -1,0 +1,113 @@
+name: Installer
+
+# Runs on a release tag and by hand, not on every pull request (Windows minutes cost double). Ordinary pull requests are covered by the
+# connector's own build and tests; start this one from the Actions tab before a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Installs, upgrades and uninstalls the MSI on a clean windows-latest runner (04 section 8).
+  # The signing step runs only when the certificate secret exists; development builds are unsigned.
+  msi:
+    runs-on: windows-latest
+    env:
+      # The secrets context cannot be used in a step's if: it is read here once.
+      HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the MSI (the current and the previous version, for the upgrade check)
+        shell: pwsh
+        run: |
+          ./build/publish.ps1 -Version 0.0.1
+          ./build/publish.ps1 -Version 0.1.0
+          if (-not (Test-Path "build/FoundryConnector-0.0.1.msi")) { throw "the previous MSI was not produced" }
+          if (-not (Test-Path "build/FoundryConnector-0.1.0.msi")) { throw "the MSI was not produced" }
+
+      - name: Sign the MSI (only with a certificate)
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:CERT_B64))
+          signtool sign /f $certPath /p $env:CERT_PASSWORD /fd SHA256 "build/FoundryConnector-0.1.0.msi"
+          signtool verify /pa "build/FoundryConnector-0.1.0.msi"
+          Remove-Item $certPath
+
+      - name: Install the previous build, then upgrade to the current one
+        shell: pwsh
+        run: |
+          $previous = "build/FoundryConnector-0.0.1.msi"
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$previous`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "msiexec answered $($install.ExitCode)" }
+          if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running" }
+
+          # The upgrade installs in place and keeps the data folder (credential, layers, caches).
+          $marker = Join-Path $env:ProgramData "FoundryConnector\upgrade-marker.txt"
+          Set-Content $marker "kept"
+          $msi = "build/FoundryConnector-0.1.0.msi"
+          $upgrade = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "the upgrade answered $($upgrade.ExitCode)" }
+          if (-not (Test-Path $marker)) { throw "the upgrade did not keep the data folder" }
+          if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running after the upgrade" }
+
+          # The service: on its virtual account, delayed auto start, restart on failure.
+          $config = sc.exe qc FoundryConnector | Out-String
+          if ($config -notmatch 'NT SERVICE\\FoundryConnector') { throw "the service is not on its virtual account" }
+          if ($config -notmatch 'delayed-auto') { throw "the service is not delayed auto start" }
+          $failure = sc.exe qfailure FoundryConnector | Out-String
+          if ($failure -notmatch 'restart') { throw "the service has no restart actions" }
+
+          # The data folder and its ACLs: the service account and SYSTEM, never the Users group.
+          $data = Join-Path $env:ProgramData "FoundryConnector"
+          $ids = (Get-Acl $data).Access | ForEach-Object { $_.IdentityReference.ToString() }
+          if (-not ($ids | Where-Object { $_ -match 'NT SERVICE|S-1-5-80' })) { throw "the service account is not on the data folder" }
+          if ($ids | Where-Object { $_ -match 'BUILTIN\\USERS' }) { throw "the Users group is on the data folder" }
+
+          # The tray at logon for all users, the CLI on the machine PATH.
+          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name FoundryConnectorTray -ErrorAction SilentlyContinue
+          if (-not $run.FoundryConnectorTray) { throw "the tray is not started at logon" }
+          $path = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" -Name Path).Path
+          if (-not ($path -split ';' | Where-Object { $_ -eq "$env:ProgramFiles\Foundry Connector" })) { throw "the CLI folder is not on the PATH" }
+
+          # The pipe answers status.
+          & "$env:ProgramFiles\Foundry Connector\foundry-connector.exe" status
+          if ($LASTEXITCODE -ne 0) { throw "status answered $LASTEXITCODE" }
+
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          $msi = "build/FoundryConnector-0.1.0.msi"
+          $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "msiexec answered $($uninstall.ExitCode)" }
+
+          if (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue) { throw "the service is still there" }
+          if (Test-Path "$env:ProgramFiles\Foundry Connector") { throw "the program folder is still there" }
+          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name FoundryConnectorTray -ErrorAction SilentlyContinue
+          if ($run.FoundryConnectorTray) { throw "the tray is still started at logon" }
+
+          # Nothing is left except the logs: the credential, caches and layers are gone, the logs stay.
+          $data = Join-Path $env:ProgramData "FoundryConnector"
+          if (Test-Path $data) {
+            $left = Get-ChildItem $data | Select-Object -ExpandProperty Name
+            $unexpected = $left | Where-Object { $_ -ne "logs" }
+            if ($unexpected) { throw "left behind: $($unexpected -join ', ')" }
+          }
+
+      - name: Upload the MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-connector-msi
+          path: build/FoundryConnector-0.1.0.msi

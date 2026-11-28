@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer of the Foundry Connector (Q33, 04 section 2a): one per-machine MSI.
+
+  The MSI copies the files and does the machine setup through the connector's own commands, so the
+  installer and a hand install share one code path. The setup commands are type 18 custom actions
+  (they run the installed foundry-connector.exe):
+    - after InstallFiles (deferred, elevated): foundry-connector.exe install
+      (the data folders with their ACLs, the service under NT SERVICE\FoundryConnector,
+      delayed auto start, restart on failure)
+    - before RemoveFiles on uninstall (deferred, elevated):
+      foundry-connector.exe unpair (best effort), then foundry-connector.exe uninstall
+
+  The service is deliberately NOT a WiX ServiceInstall element: the CLI's install command is the
+  only place the service is registered, and it is the one that knows the account, the start type
+  and the failure actions.
+
+  An upgrade installs in place and keeps %ProgramData%\FoundryConnector (credential, layers,
+  caches); an uninstall removes the service and the files but keeps the logs, as the CLI's
+  uninstall says.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Foundry Connector"
+           Language="1033"
+           Manufacturer="OccipTera"
+           UpgradeCode="6F2C4A8E-9B3D-4E7A-B516-2C8D0E4F1A93"
+           Version="$(var.Version)"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <MajorUpgrade AllowDowngrades="no"
+                  DowngradeErrorMessage="A newer version of the Foundry Connector is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="Complete" Title="Foundry Connector" Level="1" Display="expand" ConfigurableDirectory="APPLICATION_FOLDER">
+      <ComponentGroupRef Id="ConnectorFiles" />
+    </Feature>
+
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="APPLICATION_FOLDER" />
+
+      <!-- The finish page's "Open Foundry Connector" checkbox, ticked by default: it launches the
+           tray, which opens the first-run window while the machine is not paired. A second start
+           finds the tray's mutex and does nothing. The checkbox state is a property, so the launch
+           (a commit-phase action) is scheduled in the execute sequence on that property. -->
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Foundry Connector" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    </UI>
+
+    <!-- The tray launch: a commit-phase custom action (it runs after the files are in place), only
+         when the finish page's checkbox is ticked. -->
+    <CustomAction Id="LaunchTray"
+                  FileRef="TrayExeFile"
+                  ExeCommand=""
+                  Return="ignore"
+                  Impersonate="yes"
+                  Execute="commit" />
+    <InstallExecuteSequence>
+      <!-- Only after an install with the full interface (the finish page's box), never in a silent install, an upgrade's removal or an uninstall. -->
+      <Custom Action="LaunchTray" After="InstallFiles" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND UILevel &gt; 3 AND NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- Install: the files first, then the CLI sets up the machine. A failure of the setup rolls
+         the whole install back. -->
+    <InstallExecuteSequence>
+      <Custom Action="InstallConnector" After="InstallFiles" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- Removal. The same removal runs when an upgrade replaces the old version (UPGRADINGPRODUCTCODE is set): then only the service is
+         taken out so its files can be replaced, and the new version registers it again; the credential and the data stay. On a real
+         uninstall the unpair is best effort, the service goes, and the data folder is emptied except the logs. -->
+    <InstallExecuteSequence>
+      <Custom Action="UnpairBestEffort" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="UninstallConnectorAndData" After="UnpairBestEffort" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="UninstallConnector" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+
+  <Fragment>
+    <!-- The setup commands: type 18 custom actions that run the installed foundry-connector.exe.
+         impersonate=no: they run elevated (the service registration and the data folder ACLs need
+         it). Return=check for the ones that must succeed; the unpair is best effort, so its
+         failure does not stop the uninstall. -->
+    <CustomAction Id="InstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="install"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <CustomAction Id="UnpairBestEffort"
+                  FileRef="CliExeFile"
+                  ExeCommand="unpair --best-effort"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <CustomAction Id="UninstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="uninstall"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <CustomAction Id="UninstallConnectorAndData"
+                  FileRef="CliExeFile"
+                  ExeCommand="uninstall --remove-data"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="APPLICATION_FOLDER" Name="Foundry Connector" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ConnectorFiles" Directory="APPLICATION_FOLDER">
+      <Component Id="CliExe" Guid="*">
+        <File Id="CliExeFile"
+              Name="foundry-connector.exe"
+              Source="$(var.ConnectorBuildDir)\foundry-connector.exe" />
+        <!-- The CLI folder is appended to the machine PATH (and removed again on uninstall), so `foundry-connector` works from any
+             prompt. An Environment element, never a registry value: writing the Path value directly would replace the whole PATH. -->
+        <Environment Id="CliOnPath" Name="PATH" Value="[APPLICATION_FOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+      </Component>
+
+      <Component Id="TrayExe" Guid="*">
+        <File Id="TrayExeFile"
+              Name="FoundryConnector.Tray.exe"
+              Source="$(var.ConnectorBuildDir)\FoundryConnector.Tray.exe" />
+        <!-- The tray starts for every user at logon, from the machine Run key. -->
+        <RegistryValue Id="TrayAtLogon"
+                       Root="HKLM"
+                       Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                       Name="FoundryConnectorTray"
+                       Type="string"
+                       Value="&quot;[APPLICATION_FOLDER]FoundryConnector.Tray.exe&quot;" />
+      </Component>
+
+      <!-- Per-user Start-menu entry: the shortcut is per-user data, so the component is per-user
+           (HKCU key path) and only references the per-machine install folder. -->
+      <Component Id="StartMenuEntry" Guid="{8C1D2E3F-4A5B-6C7D-8E9F-0A1B2C3D4E5F}" KeyPath="no">
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="ProgramMenuFolder"
+                  Name="Foundry Connector"
+                  Target="[APPLICATION_FOLDER]FoundryConnector.Tray.exe"
+                  WorkingDirectory="APPLICATION_FOLDER" />
+        <RegistryValue Id="StartMenuEntryKey"
+                       Root="HKCU"
+                       Key="Software\OccipTera\FoundryConnector"
+                       Name="StartMenu"
+                       Type="string"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>
