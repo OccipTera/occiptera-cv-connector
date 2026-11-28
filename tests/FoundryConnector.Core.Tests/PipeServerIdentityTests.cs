@@ -101,6 +101,35 @@ public sealed class PipeServerIdentityTests
     }
 
     [Fact]
+    public async Task A_request_is_answered_when_the_caller_is_identified_by_the_real_windows_resolver()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await RunWithRealResolverAsync();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task RunWithRealResolverAsync()
+    {
+        // The fake resolvers of the other tests hid a real bug: Windows can only name a pipe's client after the server has read from it.
+        var name = "FoundryConnectorTest-" + Guid.NewGuid().ToString("N");
+        var control = new Control();
+        var server = new NamedPipeControlServer(name, new ControlDispatcher(control), new WindowsCallerResolver());
+        using var stop = new CancellationTokenSource();
+        var run = server.RunAsync(stop.Token);
+
+        var answer = await NamedPipeControlClient.CallAsync(name, "{\"op\":\"status\"}", TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        Assert.Contains("\"ok\":true", answer, StringComparison.Ordinal);
+        Assert.Equal(1, control.Calls);
+        stop.Cancel();
+        await run;
+    }
+
+    [Fact]
     public async Task A_server_that_finds_its_pipe_name_taken_says_so_instead_of_listening()
     {
         if (!OperatingSystem.IsWindows())
