@@ -1,0 +1,88 @@
+using FoundryConnector.Ipc;
+using FoundryConnector.Tray;
+
+namespace FoundryConnector.Tray.Tests;
+
+/// <summary>
+/// The service as the tray sees it: a test sets the status and records the operations the tray asks it to do. The tray never
+/// reads the secret store or the config's secret parts; everything goes through this interface (04 section 2a, 06 section 2
+/// rule 7).
+/// </summary>
+public sealed class FakePipeClient : IConnectorPipeClient
+{
+    public StatusDto Status { get; set; } = new(
+        ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null,
+        [new GpuStatus("GeForce RTX 3090", 24576, 21504)], null, null, null, "0.1.0");
+
+    public List<string> Calls { get; } = [];
+
+    public PairOutcome PairResult { get; set; } = new(true, null, "Desk PC");
+
+    public IReadOnlyList<CheckResult> Checks { get; set; } =
+    [
+        new CheckResult("NVIDIA driver 581.15", true, null),
+        new CheckResult("Foundry server reachable", true, null),
+    ];
+
+    public string LogsFolder { get; set; } = @"C:\ProgramData\FoundryConnector\logs";
+
+    /// <summary>When set, every call throws it: the pipe is not there.</summary>
+    public Exception? FailWith { get; set; }
+
+    private void Check()
+    {
+        if (FailWith is { } ex)
+        {
+            throw ex;
+        }
+    }
+
+    public Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("status");
+        Check();
+        return Task.FromResult(Status);
+    }
+
+    public Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
+    {
+        Calls.Add(until is null ? "pause" : $"pause:{until:O}");
+        Check();
+        return Task.CompletedTask;
+    }
+
+    public Task ResumeAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("resume");
+        Check();
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("stop");
+        Check();
+        return Task.FromResult(Status.CurrentRun is not null);
+    }
+
+    public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
+    {
+        Calls.Add($"pair:{code}:{machineName}");
+        Check();
+        return Task.FromResult(PairResult);
+    }
+
+    public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("checks");
+        Check();
+        return Task.FromResult(Checks);
+    }
+
+    public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("logs");
+        Check();
+        return Task.FromResult(LogsFolder);
+    }
+}

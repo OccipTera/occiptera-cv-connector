@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>WinExe</OutputType>
+    <!-- The solution is also built on Linux in CI: targeting the Windows desktop from there needs this. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FoundryConnector.Core\FoundryConnector.Core.csproj" />
+    <ProjectReference Include="..\FoundryConnector.Platform\FoundryConnector.Platform.csproj" />
+  </ItemGroup>
+</Project>
