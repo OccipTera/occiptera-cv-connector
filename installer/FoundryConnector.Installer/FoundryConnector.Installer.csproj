@@ -8,6 +8,9 @@
          Linux never compiles it. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The connector is 64-bit only. Without this the package is 32-bit: it installs under Program Files (x86) and its registry values
+         (the tray at logon, the PATH) land in the 32-bit view of the registry. -->
+    <InstallerPlatform>x64</InstallerPlatform>
     <!-- The version the MSI carries comes from the build (build/publish.ps1 passes -p:Version=...);
          a hand build is 0.1.0, as the rest of the solution. -->
     <Version Condition="'$(Version)' == ''">0.1.0</Version>
