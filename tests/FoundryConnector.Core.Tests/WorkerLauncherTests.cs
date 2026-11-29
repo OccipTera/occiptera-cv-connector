@@ -53,15 +53,17 @@ public class WorkerLauncherTests
         var env = Build(proxy: "http://proxy.local:3128").Environment;
         Assert.Equal(
             [
-                "CUDA_VISIBLE_DEVICES", "FOUNDRY_ATTEMPT_ID", "FOUNDRY_CACHE_DIR", "FOUNDRY_JOB_ID", "FOUNDRY_KIND", "FOUNDRY_MODEL_DIR", "FOUNDRY_RUN_DIR",
+                "COMSPEC", "CUDA_VISIBLE_DEVICES", "FOUNDRY_ATTEMPT_ID", "FOUNDRY_CACHE_DIR", "FOUNDRY_JOB_ID", "FOUNDRY_KIND", "FOUNDRY_MODEL_DIR", "FOUNDRY_RUN_DIR",
                 "FOUNDRY_WORKER_ID", "HTTPS_PROXY", "PATH", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONPATH", "PYTHONUNBUFFERED", "PYTHONUTF8",
-                "SystemRoot", "TEMP", "TMP", "TMPDIR", "WORKER_API_URL", "WORKER_MODE",
+                "SystemRoot", "TEMP", "TMP", "TMPDIR", "WINDIR", "WORKER_API_URL", "WORKER_MODE",
             ],
             env.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.DoesNotContain("FC_SHOULD_NOT_LEAK", env.Keys);
         Assert.Equal("assigned", env["WORKER_MODE"]);
         Assert.Equal("http://proxy.local:3128", env["HTTPS_PROXY"]);
         Assert.Equal(@"C:\Windows", env["SystemRoot"]);
+        Assert.Equal(@"C:\Windows", env["WINDIR"]);
+        Assert.Equal(@"C:\Windows\System32\cmd.exe", env["COMSPEC"]);
     }
 
     [Fact]
