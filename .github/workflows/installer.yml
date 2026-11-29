@@ -67,7 +67,7 @@ jobs:
           # The service: on its virtual account, delayed auto start, restart on failure.
           $config = sc.exe qc FoundryConnector | Out-String
           if ($config -notmatch 'NT SERVICE\\FoundryConnector') { throw "the service is not on its virtual account" }
-          if ($config -notmatch 'delayed-auto') { throw "the service is not delayed auto start" }
+          if ($config -notmatch 'AUTO_START\s+\(DELAYED\)') { throw "the service is not delayed auto start" }
           $failure = sc.exe qfailure FoundryConnector | Out-String
           if ($failure -notmatch 'restart') { throw "the service has no restart actions" }
 
