@@ -1,0 +1,86 @@
+name: Release
+
+# On a version tag (v0.1.0): builds the Windows installer and the executables, signs the installer when a certificate is configured, writes the
+# checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
+#
+# Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
+# Optional: WINDOWS_CODE_SIGNING_CERT (base64 of the .pfx) and WINDOWS_CODE_SIGNING_CERT_PASSWORD. Without them the installer is unsigned and Windows SmartScreen warns.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      # The secrets context cannot be used in a step's if: it is read here once.
+      HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
+      HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: The version, from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "the tag must look like v1.2.3" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: There is a token to publish with
+        shell: pwsh
+        run: |
+          if ($env:HAS_RELEASES_TOKEN -ne "true") { throw "the secret RELEASES_REPO_TOKEN is not set" }
+
+      - name: Build the executables and the installer
+        shell: pwsh
+        run: ./build/publish.ps1 -Version "${{ steps.version.outputs.version }}"
+
+      - name: Sign the installer (only with a certificate)
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:CERT_B64))
+          try {
+            signtool sign /f $certPath /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+            signtool verify /pa "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+          } finally {
+            Remove-Item $certPath -ErrorAction SilentlyContinue
+          }
+
+      - name: The files of the release, with their checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "build/FoundryConnector-${{ steps.version.outputs.version }}.msi" "out/FoundryConnector.msi"
+          Copy-Item "build/win-x64/foundry-connector.exe" "out/foundry-connector.exe"
+          Copy-Item "build/win-x64/FoundryConnector.Tray.exe" "out/FoundryConnector.Tray.exe"
+          Get-ChildItem out -File | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii out/SHA256SUMS
+          Get-Content out/SHA256SUMS
+
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows. Check the download against SHA256SUMS before you run it."
+          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " This installer is not signed yet: Windows SmartScreen will ask you to confirm." }
+          gh release create "${{ github.ref_name }}" (Get-ChildItem out -File | ForEach-Object FullName) `
+            --repo OccipTera/occiptera-cv-connector-releases --draft --title "Foundry Connector ${{ steps.version.outputs.version }}" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "the release was not created" }
