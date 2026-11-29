@@ -63,7 +63,7 @@ public class WorkerLauncherTests
         Assert.Equal("http://proxy.local:3128", env["HTTPS_PROXY"]);
         Assert.Equal(@"C:\Windows", env["SystemRoot"]);
         Assert.Equal(@"C:\Windows", env["WINDIR"]);
-        Assert.Equal(@"C:\Windows\System32\cmd.exe", env["COMSPEC"]);
+        Assert.Equal(Path.Combine(@"C:\Windows", "System32", "cmd.exe"), env["COMSPEC"]);
     }
 
     [Fact]
