@@ -49,7 +49,8 @@ jobs:
       - name: Install the previous build, then upgrade to the current one
         shell: pwsh
         run: |
-          $previous = "build/FoundryConnector-0.0.1.msi"
+          # msiexec needs a full path: a relative one answers 1619 (the package cannot be opened).
+          $previous = (Resolve-Path "build/FoundryConnector-0.0.1.msi").Path
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$previous`" /qn /norestart" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "msiexec answered $($install.ExitCode)" }
           if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running" }
@@ -57,7 +58,7 @@ jobs:
           # The upgrade installs in place and keeps the data folder (credential, layers, caches).
           $marker = Join-Path $env:ProgramData "FoundryConnector\upgrade-marker.txt"
           Set-Content $marker "kept"
-          $msi = "build/FoundryConnector-0.1.0.msi"
+          $msi = (Resolve-Path "build/FoundryConnector-0.1.0.msi").Path
           $upgrade = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
           if ($upgrade.ExitCode -ne 0) { throw "the upgrade answered $($upgrade.ExitCode)" }
           if (-not (Test-Path $marker)) { throw "the upgrade did not keep the data folder" }
@@ -89,7 +90,7 @@ jobs:
       - name: Uninstall
         shell: pwsh
         run: |
-          $msi = "build/FoundryConnector-0.1.0.msi"
+          $msi = (Resolve-Path "build/FoundryConnector-0.1.0.msi").Path
           $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "msiexec answered $($uninstall.ExitCode)" }
 
