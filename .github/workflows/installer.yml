@@ -81,7 +81,7 @@ jobs:
           $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name FoundryConnectorTray -ErrorAction SilentlyContinue
           if (-not $run.FoundryConnectorTray) { throw "the tray is not started at logon" }
           $path = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" -Name Path).Path
-          if (-not ($path -split ';' | Where-Object { $_ -eq "$env:ProgramFiles\Foundry Connector" })) { throw "the CLI folder is not on the PATH" }
+          if (-not ($path -split ';' | Where-Object { $_.TrimEnd([char]92) -eq "$env:ProgramFiles\Foundry Connector" })) { throw "the CLI folder is not on the PATH" }
 
           # The pipe answers status.
           & "$env:ProgramFiles\Foundry Connector\foundry-connector.exe" status
