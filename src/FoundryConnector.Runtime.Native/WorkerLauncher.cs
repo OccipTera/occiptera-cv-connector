@@ -71,6 +71,9 @@ public static class WorkerLauncher
             // Python and the CUDA libraries need the system folder to start on Windows; nothing else of the machine's environment is passed on.
             var root = string.IsNullOrWhiteSpace(machine.WindowsSystemRoot) ? @"C:\Windows" : machine.WindowsSystemRoot;
             env["SystemRoot"] = root;
+            // Libraries read these by name and fail with a KeyError when they are missing (Ultralytics training died on WINDIR); both come from the system folder.
+            env["WINDIR"] = root;
+            env["COMSPEC"] = Path.Combine(root, "System32", "cmd.exe");
             env["PATH"] = Path.Combine(root, "System32");
         }
         else
