@@ -6,7 +6,7 @@ API over HTTPS (nothing connects in), takes the work the API gives it, runs it i
 runtime bundle, and reports back. The results land in the app exactly as if the cloud had run them.
 
 - **Design:** the workspace's `docs/design/local-compute/` (04 is this program; 02 is the API it calls; 06 is security; 10 is the bundle format).
-- **Stack:** .NET 10 (C#). On Windows: a Windows service, a WinForms tray with a first-run pairing window, and a WiX installer. Linux (systemd, sandbox) is not built yet.
+- **Stack:** .NET 10 (C#). On Windows: a Windows service, a WPF tray (light and dark theme) with a first-run pairing window, and a WiX installer. Linux (systemd, sandbox) is not built yet.
 - **Status:** the connector, its command line, the tray and the installer are built and tested with fakes. It has not yet run a real job on a real GPU: that is the next step.
 
 ## Using it
