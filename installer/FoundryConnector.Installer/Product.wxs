@@ -35,6 +35,10 @@
 
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- The approved banner bitmaps on the WixUI dialogs: the top banner (493x58) on the folder, progress and similar pages, the side picture (493x312) on the welcome and finish pages. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.AssetsDir)\installer-banner-top.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsDir)\installer-banner-side.bmp" />
+
     <!-- The app icon (the tray's own Assets/app.ico): Apps & features shows it for the product, and the Start-menu shortcut uses it. -->
     <Icon Id="AppIcon.ico" SourceFile="$(var.AppIconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />

@@ -19,8 +19,10 @@
     <ConnectorBuildDir Condition="'$(ConnectorBuildDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\win-x64</ConnectorBuildDir>
     <!-- The icon the MSI carries: the tray's own, so Apps & features and the Start-menu entry match the window. -->
     <AppIconFile Condition="'$(AppIconFile)' == ''">$(MSBuildThisFileDirectory)..\..\src\FoundryConnector.Tray\Assets\app.ico</AppIconFile>
+    <!-- The approved banner bitmaps of the MSI's own dialogs (24-bit BMPs made from installer-banner-top.png and installer-banner-side.png). -->
+    <AssetsDir>$(MSBuildThisFileDirectory)Assets</AssetsDir>
     <!-- The preprocessor variables the .wxs reads. -->
-    <DefineConstants>Version=$(Version);ConnectorBuildDir=$(ConnectorBuildDir);AppIconFile=$(AppIconFile)</DefineConstants>
+    <DefineConstants>Version=$(Version);ConnectorBuildDir=$(ConnectorBuildDir);AppIconFile=$(AppIconFile);AssetsDir=$(AssetsDir)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,10 +1,10 @@
 name: Release
 
-# On a version tag: builds the Windows installer and the executables, signs the installer when a certificate is configured, writes the
+# On a version tag: builds the Windows setup.exe (FoundryConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
-# Optional: WINDOWS_CODE_SIGNING_CERT (base64 of the .pfx) and WINDOWS_CODE_SIGNING_CERT_PASSWORD. Without them the installer is unsigned and Windows SmartScreen warns.
+# Optional: WINDOWS_CODE_SIGNING_CERT (base64 of the .pfx) and WINDOWS_CODE_SIGNING_CERT_PASSWORD. Without them the setup.exe and the MSI are unsigned and Windows SmartScreen warns.
 #
 # One build per environment, because the API address is written into the program (build/publish.ps1 -ApiUrl):
 #   v1.2.3      the production build: the address is the variable API_URL of the GitHub environment "prod". Until that variable is set the
@@ -62,30 +62,56 @@ jobs:
         run: |
           if ($env:HAS_RELEASES_TOKEN -ne "true") { throw "the secret RELEASES_REPO_TOKEN is not set" }
 
-      - name: Build the executables and the installer
+      - name: Build the executables and the MSI
         shell: pwsh
-        run: ./build/publish.ps1 -Version "${{ steps.version.outputs.version }}" -ApiUrl "$env:API_URL"
+        run: ./build/publish.ps1 -Version "${{ steps.version.outputs.version }}" -ApiUrl "$env:API_URL" -SkipBundle
 
-      - name: Sign the installer (only with a certificate)
-        if: env.HAS_SIGNING_CERT == 'true'
+      # Signing order, only with the certificate (none exists today; without it the release is built unsigned and the log says so):
+      # the MSI first, because the setup.exe records the MSI's hash; then the setup.exe is built from the signed MSI, and build/build-bundle.ps1
+      # signs the Burn engine and the setup.exe (WiX detach, sign, reattach, sign), all timestamped, and checks it with signtool verify /pa.
+      - name: Sign the MSI (only with a certificate)
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          CERT_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
-          $certPath = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
-          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:CERT_B64))
-          try {
-            signtool sign /f $certPath /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
-            signtool verify /pa "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
-          } finally {
-            Remove-Item $certPath -ErrorAction SilentlyContinue
+          if ($env:HAS_SIGNING_CERT -ne "true") {
+            Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSI and the setup.exe of this release are not signed."
+            exit 0
           }
+          # The certificate stays on the runner's temp disk for the next step (found by FOUNDRY_SIGN_PFX); the step after the build deletes it.
+          $pfx = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          "FOUNDRY_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          $env:FOUNDRY_SIGN_PFX = $pfx
+          ./build/sign.ps1 -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+
+      - name: Build the setup.exe (signed here when there is a certificate)
+        shell: pwsh
+        env:
+          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: ./build/build-bundle.ps1 -Version "${{ steps.version.outputs.version }}" -MsiPath "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+
+      - name: Delete the certificate from the runner
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:FOUNDRY_SIGN_PFX) { Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue }
+
+      - name: Check the signatures (only with a certificate)
+        shell: pwsh
+        run: |
+          if ($env:HAS_SIGNING_CERT -ne "true") {
+            Write-Host "::notice::UNSIGNED: no certificate, so there is no signature to check."
+            exit 0
+          }
+          ./build/sign.ps1 -VerifyOnly -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi", "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe"
 
       - name: The files of the release, with their checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe" "out/FoundryConnectorSetup.exe"
           Copy-Item "build/FoundryConnector-${{ steps.version.outputs.version }}.msi" "out/FoundryConnector.msi"
           Copy-Item "build/win-x64/foundry-connector.exe" "out/foundry-connector.exe"
           Copy-Item "build/win-x64/FoundryConnector.Tray.exe" "out/FoundryConnector.Tray.exe"
@@ -93,14 +119,15 @@ jobs:
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           } | Set-Content -Encoding ascii out/SHA256SUMS
           Get-Content out/SHA256SUMS
+          if (-not (Select-String -Path out/SHA256SUMS -Pattern "  FoundryConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list FoundryConnectorSetup.exe" }
 
       - name: Create the draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Check the download against SHA256SUMS before you run it."
-          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " This installer is not signed yet: Windows SmartScreen will ask you to confirm." }
+          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download FoundryConnectorSetup.exe to install it. FoundryConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i FoundryConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
+          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (FoundryConnectorSetup.exe and FoundryConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
           gh release create "${{ github.ref_name }}" (Get-ChildItem out -File | ForEach-Object FullName) `
             --repo OccipTera/occiptera-cv-connector-releases --draft --title "Foundry Connector ${{ steps.version.outputs.version }} ($env:TARGET)" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "the release was not created" }

@@ -23,7 +23,7 @@
 
     <Chain>
       <MsiPackage Id="FoundryConnectorMsi"
-                  SourceFile="$(var.FoundryConnector.Installer.TargetPath)"
+                  SourceFile="$(var.MsiPath)"
                   Vital="yes"
                   Visible="no">
         <MsiProperty Name="APPLICATION_FOLDER" Value="[InstallFolder]" />
