@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Threading;
+using FoundryConnector.Tray.Windows;
 using FoundryConnector.Tray.Theming;
 
 namespace FoundryConnector.Tray;
@@ -29,6 +31,7 @@ internal static class Program
         using var theme = ThemeService.CreateDefault();
         var controller = new TrayController(new ConnectorPipeClient());
         using var tray = new TrayApp(controller, theme);
+        HookUnhandledExceptions(application, theme);
 
         singleInstance.WaitForSignals(() => application.Dispatcher.BeginInvoke(tray.ShowMainWindow));
         if (args.Any(a => string.Equals(a, OpenArgument, StringComparison.OrdinalIgnoreCase)))
@@ -38,4 +41,55 @@ internal static class Program
 
         application.Run();
     }
+
+    /// <summary>
+    /// Nothing ends the tray without a trace: an exception on the UI thread is logged and shown, and the tray stays up; one on any other thread, or in a
+    /// task nobody awaited, is logged (the runtime ends the process for the first kind, so that entry is the only record).
+    /// </summary>
+    private static void HookUnhandledExceptions(Application application, ThemeService theme)
+    {
+        var log = TrayLog.Default;
+        var showing = false;
+        application.DispatcherUnhandledException += (_, e) =>
+        {
+            log.Write("Unhandled exception on the UI thread", e.Exception);
+            e.Handled = true;
+
+            // Every occurrence is logged, but only one error window is open at a time: a failure inside that window, or a timer that keeps failing,
+            // must not stack up dialogs.
+            if (showing)
+            {
+                return;
+            }
+
+            showing = true;
+            try
+            {
+                ConfirmWindow.Inform(theme, null, TrayStatusViewModel.AppTitle, ErrorMessage(log));
+            }
+            catch (Exception ex)
+            {
+                log.Write("Could not show the error window", ex);
+            }
+            finally
+            {
+                showing = false;
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                log.Write("Unhandled exception, the tray is closing", ex);
+            }
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            log.Write("Unobserved task exception", e.Exception);
+            e.SetObserved();
+        };
+    }
+
+    /// <summary>What the person is told when something unexpected happens.</summary>
+    internal static string ErrorMessage(TrayLog log) => $"Something went wrong. Foundry Connector is still running. Details are in {log.FilePath}.";
 }
