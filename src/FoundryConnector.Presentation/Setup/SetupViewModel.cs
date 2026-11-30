@@ -14,6 +14,16 @@ public enum SetupPage
     Maintenance,
     Removed,
     NewerInstalled,
+    FilesInUse,
+}
+
+/// <summary>What setup is doing to the machine: the bootstrapper plans the matching action.</summary>
+public enum SetupOperation
+{
+    Install,
+    Update,
+    Repair,
+    Uninstall,
 }
 
 /// <summary>One row on the finished page: the check in words, whether it passed and the offered fix.</summary>
@@ -25,23 +35,23 @@ public sealed record CheckRow(string Text, bool Ok, string? Fix);
 /// </summary>
 public sealed class SetupViewModel
 {
+    // Every word below is the approved mock's (docs/design/25-connector-window/mocks/setup-pages.html and installer-finish.html).
     private const string WelcomeTitle = "Install Foundry Connector";
-    private const string WelcomeBody = "Foundry Connector lets this computer run your Foundry jobs on its NVIDIA GPU.";
+    private const string WelcomeBody = "Runs your Foundry GPU jobs on this computer, in the background.";
     private const string WelcomePrimary = "Install";
-    private const string WelcomeSecondary = "Options";
+    private const string WelcomeLink = "Options";
 
-    private const string WelcomeUpdatePrimary = "Update";
+    private const string UpdatePrimary = "Update";
 
-    private const string OptionsTitle = "Install options";
-    private const string OptionsBody = "Choose the folder Foundry Connector is installed into.";
+    private const string OptionsTitle = "Options";
+    private const string OptionsFolderLabel = "Install folder";
+    private const string OptionsBrowse = "Browse";
     private const string OptionsPrimary = "OK";
-    private const string OptionsSecondary = "Back";
 
     private const string ProgressInstallTitle = "Installing Foundry Connector";
     private const string ProgressUpdateTitle = "Updating Foundry Connector";
     private const string ProgressRepairTitle = "Repairing Foundry Connector";
     private const string ProgressUninstallTitle = "Removing Foundry Connector";
-    private const string ProgressSecondary = "Cancel";
     private const string StepPreparing = "Preparing...";
     private const string StepInstalling = "Installing files...";
     private const string StepConfiguringService = "Installing the service...";
@@ -49,31 +59,37 @@ public sealed class SetupViewModel
     private const string StepFinishing = "Finishing...";
 
     private const string CancellingTitle = "Cancelling setup";
-    private const string CancellingStep = "Cancelling...";
+    private const string CancellingStep = "Undoing what was done so far...";
 
     private const string FinishedTitle = "Foundry Connector is installed";
     private const string FinishedBody = "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.";
     private const string FinishedPrimary = "Pair this computer";
 
-    private const string FailedTitle = "Setup could not finish";
+    private const string FailedTitle = "Setup failed";
+    private const string FailedNote = "The log has the details. You can try again.";
     private const string FailedPrimary = "Retry";
-    private const string FailedSecondaryOpenLog = "Open the log";
+    private const string FailedLink = "Open the log";
 
     private const string CancelledTitle = "Setup was cancelled";
-    private const string CancelledBody = "Setup was cancelled. Nothing was changed.";
-    private const string CancelledPrimary = "Close";
+    private const string CancelledBody = "Nothing was changed.";
 
     private const string RemovedTitle = "Foundry Connector was removed";
-    private const string RemovedBody = "Its logs are kept in C:\\ProgramData\\FoundryConnector\\logs.";
-    private const string RemovedPrimary = "Close";
+    private const string RemovedBody = @"Its logs are kept in C:\ProgramData\FoundryConnector\logs.";
 
-    private const string NewerInstalledTitle = "Foundry Connector is up to date";
-    private const string NewerInstalledBody = "A newer version of the Foundry Connector is already installed.";
-    private const string NewerInstalledPrimary = "Close";
+    private const string NewerInstalledTitle = "A newer version of the Foundry Connector is already installed.";
 
-    private const string MaintenanceTitle = "Foundry Connector is installed";
+    private const string MaintenanceTitle = "Foundry Connector";
+    private const string MaintenanceNote = "Repair puts back any missing files. Uninstall removes the connector from this computer.";
     private const string MaintenancePrimary = "Repair";
     private const string MaintenanceSecondary = "Uninstall";
+
+    private const string FilesInUseTitle = "Foundry Connector is open";
+    private const string FilesInUseBody = "Foundry Connector is open. Setup will close it and start it again.";
+    private const string FilesInUsePrimary = "Continue";
+
+    private const string CancelLabel = "Cancel";
+    private const string BackLabel = "Back";
+    private const string CloseLabel = "Close";
 
     private const string CheckServiceOk = "Background service installed and running";
     private const string CheckServiceDown = "The background service is not running";
@@ -82,41 +98,59 @@ public sealed class SetupViewModel
     private const string CheckStartWithWindowsDown = "Does not start with Windows";
     private const string CheckNoGpu = "No NVIDIA GPU found";
 
-    private enum Operation
-    {
-        Install,
-        Update,
-        Repair,
-        Uninstall,
-    }
 
-    private Operation? _operation;
+    private SetupOperation? _operation;
     private string _thisVersion = string.Empty;
     private string? _installedVersion;
+    private string _stepBeforeFilesInUse = string.Empty;
 
     public SetupPage Page { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
 
+    /// <summary>The page's first paragraph.</summary>
     public string Body { get; private set; } = string.Empty;
 
-    public string? PrimaryLabel { get; private set; }
+    /// <summary>The smaller second paragraph some pages have (failed, maintenance); empty when there is none.</summary>
+    public string Note { get; private set; } = string.Empty;
 
+    /// <summary>The button at the bottom left: Cancel, Back or Close; null when the page shows its version there instead.</summary>
+    public string? LeftLabel { get; private set; }
+
+    /// <summary>The link before the buttons on the right: Options, or Open the log.</summary>
+    public string? LinkLabel { get; private set; }
+
+    /// <summary>The outlined button before the primary one (Uninstall on the maintenance page).</summary>
     public string? SecondaryLabel { get; private set; }
 
+    /// <summary>The filled button on the right.</summary>
+    public string? PrimaryLabel { get; private set; }
+
+    /// <summary>True when the bottom-left Cancel button can be pressed (it is shown disabled while setup is already cancelling).</summary>
     public bool CanCancel { get; private set; }
 
     public int Percent { get; private set; }
 
+    /// <summary>The percent as the page writes it ("58%").</summary>
+    public string PercentText => Percent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
     public string StepText { get; private set; } = string.Empty;
 
     public string Folder { get; private set; } = string.Empty;
+
+    /// <summary>The options page's field label and button.</summary>
+    public string FolderLabel { get; private set; } = string.Empty;
+
+    public string BrowseLabel { get; private set; } = string.Empty;
 
     public IReadOnlyList<CheckRow> CheckRows { get; private set; } = [];
 
     public string Footer { get; private set; } = string.Empty;
 
     public string? LogPath { get; private set; }
+
+    /// <summary>What setup is doing or last did to the machine; the bootstrapper plans the matching action. Null before any is chosen.</summary>
+    public SetupOperation? Operation => _operation;
 
     public SetupViewModel()
     {
@@ -138,11 +172,11 @@ public sealed class SetupViewModel
         }
         else if (s.IsUninstallRequest)
         {
-            ShowProgress(Operation.Uninstall, StepRemoving);
+            ShowProgress(SetupOperation.Uninstall, StepRemoving);
         }
         else if (s.IsRepairRequest)
         {
-            ShowProgress(Operation.Repair, StepPreparing);
+            ShowProgress(SetupOperation.Repair, StepPreparing);
         }
         else if (s.InstalledVersion is null)
         {
@@ -169,10 +203,10 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.Options;
         Title = OptionsTitle;
-        Body = OptionsBody;
+        FolderLabel = OptionsFolderLabel;
+        BrowseLabel = OptionsBrowse;
+        LeftLabel = BackLabel;
         PrimaryLabel = OptionsPrimary;
-        SecondaryLabel = OptionsSecondary;
-        CanCancel = true;
     }
 
     /// <summary>The OK on the options page: a non-blank folder (trimmed) is kept, a blank one is ignored; either way back to the welcome page.</summary>
@@ -206,12 +240,23 @@ public sealed class SetupViewModel
     /// <summary>Starts the install (or the update when a version is already installed).</summary>
     public void Install()
     {
-        if (Page is not (SetupPage.Welcome or SetupPage.WelcomeUpdate or SetupPage.Options or SetupPage.Failed))
+        if (Page is not (SetupPage.Welcome or SetupPage.WelcomeUpdate or SetupPage.Options))
         {
             return;
         }
 
-        ShowProgress(_installedVersion is null ? Operation.Install : Operation.Update, StepPreparing);
+        ShowProgress(_installedVersion is null ? SetupOperation.Install : SetupOperation.Update, StepPreparing);
+    }
+
+    /// <summary>The Retry button of the failed page: the same operation again.</summary>
+    public void Retry()
+    {
+        if (Page != SetupPage.Failed || _operation is not { } operation)
+        {
+            return;
+        }
+
+        ShowProgress(operation, operation == SetupOperation.Uninstall ? StepRemoving : StepPreparing);
     }
 
     /// <summary>Repairs the installed version.</summary>
@@ -222,7 +267,7 @@ public sealed class SetupViewModel
             return;
         }
 
-        ShowProgress(Operation.Repair, StepPreparing);
+        ShowProgress(SetupOperation.Repair, StepPreparing);
     }
 
     /// <summary>Removes the installed version.</summary>
@@ -233,35 +278,25 @@ public sealed class SetupViewModel
             return;
         }
 
-        ShowProgress(Operation.Uninstall, StepRemoving);
+        ShowProgress(SetupOperation.Uninstall, StepRemoving);
     }
 
     /// <summary>One progress event from the bootstrapper.</summary>
     public void Progress(SetupProgress p)
     {
-        Percent = Math.Clamp(p.Percent, 0, 100);
-        if (Page == SetupPage.Cancelling)
+        var percent = Math.Clamp(p.Percent, 0, 100);
+        if (Page is SetupPage.Cancelling or SetupPage.FilesInUse)
         {
+            Percent = percent;
             return;
         }
 
         if (Page != SetupPage.Progress)
         {
-            var title = _operation switch
-            {
-                Operation.Update => ProgressUpdateTitle,
-                Operation.Repair => ProgressRepairTitle,
-                Operation.Uninstall => ProgressUninstallTitle,
-                _ => ProgressInstallTitle,
-            };
-            Reset();
-            Page = SetupPage.Progress;
-            Title = title;
-            PrimaryLabel = null;
-            SecondaryLabel = ProgressSecondary;
-            CanCancel = true;
+            ShowProgress(_operation ?? SetupOperation.Install, StepPreparing);
         }
 
+        Percent = percent;
         StepText = p.Step switch
         {
             SetupStep.Preparing => StepPreparing,
@@ -273,10 +308,46 @@ public sealed class SetupViewModel
         };
     }
 
-    /// <summary>The Cancel button: only on the progress page; anywhere else the window just closes.</summary>
-    public void Cancel()
+    /// <summary>
+    /// Restart Manager found Foundry Connector running while setup applies: the page says setup closes it and starts it again. Only on the progress page;
+    /// the bootstrapper answers the engine when the person presses Continue (<see cref="ContinueAfterFilesInUse"/>) or Cancel (<see cref="Cancel"/>).
+    /// </summary>
+    public void FilesInUse()
     {
         if (Page != SetupPage.Progress)
+        {
+            return;
+        }
+
+        var percent = Percent;
+        _stepBeforeFilesInUse = StepText;
+        Reset();
+        Page = SetupPage.FilesInUse;
+        Title = FilesInUseTitle;
+        Body = FilesInUseBody;
+        LeftLabel = CancelLabel;
+        CanCancel = true;
+        PrimaryLabel = FilesInUsePrimary;
+        Percent = percent;
+    }
+
+    /// <summary>The Continue button of the files-in-use page: back to the progress page where it was.</summary>
+    public void ContinueAfterFilesInUse()
+    {
+        if (Page != SetupPage.FilesInUse)
+        {
+            return;
+        }
+
+        var percent = Percent;
+        ShowProgress(_operation ?? SetupOperation.Install, string.IsNullOrEmpty(_stepBeforeFilesInUse) ? StepPreparing : _stepBeforeFilesInUse);
+        Percent = percent;
+    }
+
+    /// <summary>The Cancel button: on the progress page and the files-in-use page; anywhere else the window just closes.</summary>
+    public void Cancel()
+    {
+        if (Page is not (SetupPage.Progress or SetupPage.FilesInUse))
         {
             return;
         }
@@ -285,8 +356,7 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.Cancelling;
         Title = CancellingTitle;
-        PrimaryLabel = null;
-        SecondaryLabel = null;
+        LeftLabel = CancelLabel;
         CanCancel = false;
         Percent = percent;
         StepText = CancellingStep;
@@ -307,7 +377,7 @@ public sealed class SetupViewModel
         {
             ShowFailed(r);
         }
-        else if (_operation == Operation.Uninstall)
+        else if (_operation == SetupOperation.Uninstall)
         {
             ShowRemoved();
         }
@@ -353,13 +423,19 @@ public sealed class SetupViewModel
     {
         Title = string.Empty;
         Body = string.Empty;
-        PrimaryLabel = null;
+        Note = string.Empty;
+        LeftLabel = null;
+        LinkLabel = null;
         SecondaryLabel = null;
+        PrimaryLabel = null;
         CanCancel = false;
         Percent = 0;
         StepText = string.Empty;
+        FolderLabel = string.Empty;
+        BrowseLabel = string.Empty;
         CheckRows = [];
         LogPath = null;
+        Footer = $"Version {_thisVersion}";
     }
 
     private void ShowWelcome()
@@ -368,10 +444,10 @@ public sealed class SetupViewModel
         Page = SetupPage.Welcome;
         Title = WelcomeTitle;
         Body = WelcomeBody;
-        PrimaryLabel = WelcomePrimary;
-        SecondaryLabel = WelcomeSecondary;
+        LeftLabel = CancelLabel;
         CanCancel = true;
-        Footer = $"Version {_thisVersion}";
+        LinkLabel = WelcomeLink;
+        PrimaryLabel = WelcomePrimary;
     }
 
     private void ShowWelcomeUpdate()
@@ -379,11 +455,10 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.WelcomeUpdate;
         Title = $"Update Foundry Connector to {_thisVersion}";
-        Body = $"Version {_installedVersion} is installed. Setup replaces it and keeps your pairing.";
-        PrimaryLabel = "Update";
-        SecondaryLabel = null;
+        Body = $"Version {_installedVersion} is installed. Your settings and your pairing are kept.";
+        LeftLabel = CancelLabel;
         CanCancel = true;
-        Footer = $"Version {_thisVersion}";
+        PrimaryLabel = UpdatePrimary;
     }
 
     private void ShowMaintenance()
@@ -391,30 +466,28 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.Maintenance;
         Title = MaintenanceTitle;
-        Body = $"Version {_thisVersion} is installed. Repair it or remove it from this computer.";
-        PrimaryLabel = MaintenancePrimary;
+        Body = $"Version {_thisVersion} is installed.";
+        Note = MaintenanceNote;
+        LeftLabel = CloseLabel;
         SecondaryLabel = MaintenanceSecondary;
-        CanCancel = true;
-        Footer = $"Version {_thisVersion}";
+        PrimaryLabel = MaintenancePrimary;
     }
 
-    private void ShowProgress(Operation operation, string stepText)
+    private void ShowProgress(SetupOperation operation, string stepText)
     {
         _operation = operation;
         Reset();
         Page = SetupPage.Progress;
         Title = operation switch
         {
-            Operation.Update => ProgressUpdateTitle,
-            Operation.Repair => ProgressRepairTitle,
-            Operation.Uninstall => ProgressUninstallTitle,
+            SetupOperation.Update => ProgressUpdateTitle,
+            SetupOperation.Repair => ProgressRepairTitle,
+            SetupOperation.Uninstall => ProgressUninstallTitle,
             _ => ProgressInstallTitle,
         };
-        PrimaryLabel = null;
-        SecondaryLabel = ProgressSecondary;
+        LeftLabel = CancelLabel;
         CanCancel = true;
         StepText = stepText;
-        Footer = $"Version {_thisVersion}";
     }
 
     private void ShowFailed(SetupResult r)
@@ -422,12 +495,12 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.Failed;
         Title = FailedTitle;
-        Body = $"Setup could not finish (error {r.ErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}). Open the log for details.";
+        Body = $"Setup could not finish (error {r.ErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}).";
+        Note = FailedNote;
+        LeftLabel = CloseLabel;
+        LinkLabel = string.IsNullOrWhiteSpace(r.LogPath) ? null : FailedLink;
         PrimaryLabel = FailedPrimary;
-        SecondaryLabel = string.IsNullOrWhiteSpace(r.LogPath) ? null : FailedSecondaryOpenLog;
-        CanCancel = false;
         LogPath = r.LogPath;
-        Footer = $"Version {_thisVersion}";
     }
 
     private void ShowCancelled()
@@ -436,9 +509,7 @@ public sealed class SetupViewModel
         Page = SetupPage.Cancelled;
         Title = CancelledTitle;
         Body = CancelledBody;
-        PrimaryLabel = CancelledPrimary;
-        CanCancel = false;
-        Footer = $"Version {_thisVersion}";
+        PrimaryLabel = CloseLabel;
     }
 
     private void ShowRemoved()
@@ -447,9 +518,7 @@ public sealed class SetupViewModel
         Page = SetupPage.Removed;
         Title = RemovedTitle;
         Body = RemovedBody;
-        PrimaryLabel = RemovedPrimary;
-        CanCancel = false;
-        Footer = $"Version {_thisVersion}";
+        PrimaryLabel = CloseLabel;
     }
 
     private void ShowFinished()
@@ -459,9 +528,7 @@ public sealed class SetupViewModel
         Title = FinishedTitle;
         Body = FinishedBody;
         PrimaryLabel = FinishedPrimary;
-        CanCancel = false;
         Percent = 100;
-        Footer = $"Version {_thisVersion}";
     }
 
     private void ShowNewerInstalled()
@@ -469,9 +536,9 @@ public sealed class SetupViewModel
         Reset();
         Page = SetupPage.NewerInstalled;
         Title = NewerInstalledTitle;
-        Body = NewerInstalledBody;
-        PrimaryLabel = NewerInstalledPrimary;
-        CanCancel = false;
-        Footer = $"Version {_thisVersion}";
+        Body = string.IsNullOrWhiteSpace(_installedVersion)
+            ? $"This setup is {_thisVersion}, so nothing was changed."
+            : $"Installed: {_installedVersion}. This setup is {_thisVersion}, so nothing was changed.";
+        PrimaryLabel = CloseLabel;
     }
 }

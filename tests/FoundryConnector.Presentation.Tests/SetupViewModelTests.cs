@@ -2,13 +2,15 @@ using FoundryConnector.Presentation.Setup;
 
 namespace FoundryConnector.Presentation.Tests;
 
-/// <summary>The setup window's view of the bootstrapper: one test per page, in the brief's exact words.</summary>
+/// <summary>The setup window's view of the bootstrapper: one test per page, in the words of the approved mocks (setup-pages.html, installer-finish.html).</summary>
 public sealed class SetupViewModelTests
 {
+    private const string DefaultFolder = @"C:\Program Files\Foundry Connector";
+
     private static SetupViewModel Fresh(string? installed = null)
     {
         var view = new SetupViewModel();
-        view.Start(new SetupStart(installed, "0.5.0", false, false, false, @"C:\Program Files\FoundryConnector"));
+        view.Start(new SetupStart(installed, "0.5.0", false, false, false, DefaultFolder));
         return view;
     }
 
@@ -20,8 +22,11 @@ public sealed class SetupViewModelTests
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal(string.Empty, view.Title);
         Assert.Equal(string.Empty, view.Body);
-        Assert.Null(view.PrimaryLabel);
+        Assert.Equal(string.Empty, view.Note);
+        Assert.Null(view.LeftLabel);
+        Assert.Null(view.LinkLabel);
         Assert.Null(view.SecondaryLabel);
+        Assert.Null(view.PrimaryLabel);
         Assert.False(view.CanCancel);
         Assert.Equal(0, view.Percent);
         Assert.Equal(string.Empty, view.StepText);
@@ -29,20 +34,23 @@ public sealed class SetupViewModelTests
         Assert.Empty(view.CheckRows);
         Assert.Equal(string.Empty, view.Footer);
         Assert.Null(view.LogPath);
+        Assert.Null(view.Operation);
     }
 
     [Fact]
-    public void A_fresh_install_shows_the_welcome_page_with_install_and_options()
+    public void A_fresh_install_shows_the_welcome_page_with_cancel_options_and_install()
     {
         var view = Fresh();
 
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal("Install Foundry Connector", view.Title);
-        Assert.Equal("Foundry Connector lets this computer run your Foundry jobs on its NVIDIA GPU.", view.Body);
+        Assert.Equal("Runs your Foundry GPU jobs on this computer, in the background.", view.Body);
+        Assert.Equal("Cancel", view.LeftLabel);
+        Assert.Equal("Options", view.LinkLabel);
+        Assert.Null(view.SecondaryLabel);
         Assert.Equal("Install", view.PrimaryLabel);
-        Assert.Equal("Options", view.SecondaryLabel);
         Assert.True(view.CanCancel);
-        Assert.Equal(@"C:\Program Files\FoundryConnector", view.Folder);
+        Assert.Equal(DefaultFolder, view.Folder);
         Assert.Equal("Version 0.5.0", view.Footer);
     }
 
@@ -53,11 +61,11 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.WelcomeUpdate, view.Page);
         Assert.Equal("Update Foundry Connector to 0.5.0", view.Title);
-        Assert.Equal("Version 0.4.0 is installed. Setup replaces it and keeps your pairing.", view.Body);
+        Assert.Equal("Version 0.4.0 is installed. Your settings and your pairing are kept.", view.Body);
+        Assert.Equal("Cancel", view.LeftLabel);
+        Assert.Null(view.LinkLabel);
         Assert.Equal("Update", view.PrimaryLabel);
-        Assert.Null(view.SecondaryLabel);
         Assert.True(view.CanCancel);
-        Assert.Equal("Version 0.5.0", view.Footer);
     }
 
     [Fact]
@@ -67,15 +75,18 @@ public sealed class SetupViewModelTests
         view.ShowOptions();
 
         Assert.Equal(SetupPage.Options, view.Page);
-        Assert.Equal("Install options", view.Title);
-        Assert.Equal("Choose the folder Foundry Connector is installed into.", view.Body);
+        Assert.Equal("Options", view.Title);
+        Assert.Equal("Install folder", view.FolderLabel);
+        Assert.Equal("Browse", view.BrowseLabel);
+        Assert.Equal("Back", view.LeftLabel);
         Assert.Equal("OK", view.PrimaryLabel);
-        Assert.Equal("Back", view.SecondaryLabel);
-        Assert.True(view.CanCancel);
+        Assert.Null(view.LinkLabel);
+        Assert.False(view.CanCancel);
 
         view.SetFolder(@"D:\Apps\Foundry");
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal(@"D:\Apps\Foundry", view.Folder);
+        Assert.Equal(string.Empty, view.FolderLabel);
     }
 
     [Fact]
@@ -86,13 +97,22 @@ public sealed class SetupViewModelTests
         view.SetFolder("  ");
 
         Assert.Equal(SetupPage.Welcome, view.Page);
-        Assert.Equal(@"C:\Program Files\FoundryConnector", view.Folder);
+        Assert.Equal(DefaultFolder, view.Folder);
 
         view.ShowOptions();
         view.Back();
 
         Assert.Equal(SetupPage.Welcome, view.Page);
-        Assert.Equal(@"C:\Program Files\FoundryConnector", view.Folder);
+        Assert.Equal(DefaultFolder, view.Folder);
+    }
+
+    [Fact]
+    public void Options_is_not_offered_on_an_update()
+    {
+        var view = Fresh("0.4.0");
+        view.ShowOptions();
+
+        Assert.Equal(SetupPage.WelcomeUpdate, view.Page);
     }
 
     [Fact]
@@ -102,17 +122,19 @@ public sealed class SetupViewModelTests
         view.Install();
 
         Assert.Equal(SetupPage.Progress, view.Page);
+        Assert.Equal(SetupOperation.Install, view.Operation);
         Assert.Equal("Installing Foundry Connector", view.Title);
         Assert.Equal(string.Empty, view.Body);
         Assert.Null(view.PrimaryLabel);
-        Assert.Equal("Cancel", view.SecondaryLabel);
+        Assert.Equal("Cancel", view.LeftLabel);
         Assert.True(view.CanCancel);
         Assert.Equal(0, view.Percent);
         Assert.Equal("Preparing...", view.StepText);
 
-        view.Progress(new SetupProgress(40, SetupStep.ConfiguringService));
+        view.Progress(new SetupProgress(58, SetupStep.ConfiguringService));
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal(40, view.Percent);
+        Assert.Equal(58, view.Percent);
+        Assert.Equal("58%", view.PercentText);
         Assert.Equal("Installing the service...", view.StepText);
 
         view.Progress(new SetupProgress(150, SetupStep.Finishing));
@@ -131,30 +153,31 @@ public sealed class SetupViewModelTests
         view.Install();
 
         Assert.Equal(SetupPage.Progress, view.Page);
+        Assert.Equal(SetupOperation.Update, view.Operation);
         Assert.Equal("Updating Foundry Connector", view.Title);
     }
 
     [Fact]
-    public void Cancel_moves_to_the_cancelling_page_and_later_progress_changes_only_the_percent()
+    public void Cancel_moves_to_the_cancelling_page_with_a_disabled_cancel_and_later_progress_changes_only_the_percent()
     {
         var view = Fresh();
         view.Install();
-        view.Progress(new SetupProgress(30, SetupStep.Installing));
+        view.Progress(new SetupProgress(58, SetupStep.Installing));
         view.Cancel();
 
         Assert.Equal(SetupPage.Cancelling, view.Page);
         Assert.Equal("Cancelling setup", view.Title);
         Assert.Equal(string.Empty, view.Body);
         Assert.Null(view.PrimaryLabel);
-        Assert.Null(view.SecondaryLabel);
+        Assert.Equal("Cancel", view.LeftLabel);
         Assert.False(view.CanCancel);
-        Assert.Equal(30, view.Percent);
-        Assert.Equal("Cancelling...", view.StepText);
+        Assert.Equal(58, view.Percent);
+        Assert.Equal("Undoing what was done so far...", view.StepText);
 
         view.Progress(new SetupProgress(70, SetupStep.Finishing));
         Assert.Equal(SetupPage.Cancelling, view.Page);
         Assert.Equal(70, view.Percent);
-        Assert.Equal("Cancelling...", view.StepText);
+        Assert.Equal("Undoing what was done so far...", view.StepText);
     }
 
     [Fact]
@@ -166,7 +189,7 @@ public sealed class SetupViewModelTests
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal("Install Foundry Connector", view.Title);
         Assert.Equal("Install", view.PrimaryLabel);
-        Assert.Equal("Options", view.SecondaryLabel);
+        Assert.Equal("Options", view.LinkLabel);
         Assert.True(view.CanCancel);
     }
 
@@ -183,6 +206,7 @@ public sealed class SetupViewModelTests
             "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.",
             view.Body);
         Assert.Equal("Pair this computer", view.PrimaryLabel);
+        Assert.Null(view.LeftLabel);
         Assert.Null(view.SecondaryLabel);
         Assert.False(view.CanCancel);
         Assert.Equal(100, view.Percent);
@@ -239,36 +263,54 @@ public sealed class SetupViewModelTests
     }
 
     [Fact]
-    public void An_error_shows_the_failed_page_with_the_code_and_the_log_button_when_a_log_exists()
+    public void An_error_shows_the_failed_page_with_close_open_the_log_and_retry()
     {
         var view = Fresh();
         view.Install();
         view.Done(new SetupResult(1603, false, @"C:\ProgramData\FoundryConnector\logs\setup.log"));
 
         Assert.Equal(SetupPage.Failed, view.Page);
-        Assert.Equal("Setup could not finish", view.Title);
-        Assert.Equal("Setup could not finish (error 1603). Open the log for details.", view.Body);
+        Assert.Equal("Setup failed", view.Title);
+        Assert.Equal("Setup could not finish (error 1603).", view.Body);
+        Assert.Equal("The log has the details. You can try again.", view.Note);
+        Assert.Equal("Close", view.LeftLabel);
+        Assert.Equal("Open the log", view.LinkLabel);
         Assert.Equal("Retry", view.PrimaryLabel);
-        Assert.Equal("Open the log", view.SecondaryLabel);
         Assert.False(view.CanCancel);
         Assert.Equal(@"C:\ProgramData\FoundryConnector\logs\setup.log", view.LogPath);
 
-        view.Install();
+        view.Retry();
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal("Installing Foundry Connector", view.Title);
     }
 
     [Fact]
-    public void An_error_without_a_log_path_offers_no_log_button()
+    public void An_error_without_a_log_path_offers_no_log_link()
     {
         var view = Fresh();
         view.Install();
         view.Done(new SetupResult(1603, false, null));
 
         Assert.Equal(SetupPage.Failed, view.Page);
-        Assert.Equal("Setup could not finish (error 1603). Open the log for details.", view.Body);
-        Assert.Null(view.SecondaryLabel);
+        Assert.Equal("Setup could not finish (error 1603).", view.Body);
+        Assert.Null(view.LinkLabel);
         Assert.Null(view.LogPath);
+    }
+
+    [Fact]
+    public void Retry_repeats_the_operation_that_failed()
+    {
+        var view = Fresh("0.5.0");
+        view.Uninstall();
+        view.Done(new SetupResult(1603, false, null));
+        view.Retry();
+
+        Assert.Equal(SetupPage.Progress, view.Page);
+        Assert.Equal(SetupOperation.Uninstall, view.Operation);
+        Assert.Equal("Removing Foundry Connector", view.Title);
+
+        view.Retry();
+        Assert.Equal(SetupPage.Progress, view.Page);
     }
 
     [Fact]
@@ -280,9 +322,10 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Cancelled, view.Page);
         Assert.Equal("Setup was cancelled", view.Title);
-        Assert.Equal("Setup was cancelled. Nothing was changed.", view.Body);
+        Assert.Equal("Nothing was changed.", view.Body);
+        Assert.Null(view.LeftLabel);
+        Assert.Equal("Version 0.5.0", view.Footer);
         Assert.Equal("Close", view.PrimaryLabel);
-        Assert.Null(view.SecondaryLabel);
         Assert.False(view.CanCancel);
 
         var second = Fresh();
@@ -292,17 +335,29 @@ public sealed class SetupViewModelTests
     }
 
     [Fact]
-    public void The_same_version_shows_the_maintenance_page_with_repair_and_uninstall()
+    public void The_same_version_shows_the_maintenance_page_with_close_uninstall_and_repair()
     {
         var view = Fresh("0.5.0");
 
         Assert.Equal(SetupPage.Maintenance, view.Page);
-        Assert.Equal("Foundry Connector is installed", view.Title);
-        Assert.Equal("Version 0.5.0 is installed. Repair it or remove it from this computer.", view.Body);
-        Assert.Equal("Repair", view.PrimaryLabel);
+        Assert.Equal("Foundry Connector", view.Title);
+        Assert.Equal("Version 0.5.0 is installed.", view.Body);
+        Assert.Equal("Repair puts back any missing files. Uninstall removes the connector from this computer.", view.Note);
+        Assert.Equal("Close", view.LeftLabel);
         Assert.Equal("Uninstall", view.SecondaryLabel);
-        Assert.True(view.CanCancel);
-        Assert.Equal("Version 0.5.0", view.Footer);
+        Assert.Equal("Repair", view.PrimaryLabel);
+        Assert.False(view.CanCancel);
+    }
+
+    [Fact]
+    public void Repair_from_the_maintenance_page_shows_the_repair_progress()
+    {
+        var view = Fresh("0.5.0");
+        view.Repair();
+
+        Assert.Equal(SetupPage.Progress, view.Page);
+        Assert.Equal(SetupOperation.Repair, view.Operation);
+        Assert.Equal("Repairing Foundry Connector", view.Title);
     }
 
     [Fact]
@@ -318,42 +373,50 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Removed, view.Page);
         Assert.Equal("Foundry Connector was removed", view.Title);
-        Assert.Equal("Its logs are kept in C:\\ProgramData\\FoundryConnector\\logs.", view.Body);
+        Assert.Equal(@"Its logs are kept in C:\ProgramData\FoundryConnector\logs.", view.Body);
+        Assert.Null(view.LeftLabel);
+        Assert.Equal("Version 0.5.0", view.Footer);
         Assert.Equal("Close", view.PrimaryLabel);
-        Assert.Null(view.SecondaryLabel);
         Assert.False(view.CanCancel);
     }
 
     [Fact]
-    public void A_newer_installed_version_and_error_1638_both_show_the_newer_installed_page()
+    public void A_newer_installed_version_shows_the_newer_installed_page_with_both_versions()
     {
         var view = new SetupViewModel();
-        view.Start(new SetupStart("9.9.9", "0.5.0", true, false, false, @"C:\Program Files\FoundryConnector"));
+        view.Start(new SetupStart("0.5.0", "0.4.0", true, false, false, DefaultFolder));
 
         Assert.Equal(SetupPage.NewerInstalled, view.Page);
-        Assert.Equal("Foundry Connector is up to date", view.Title);
-        Assert.Equal("A newer version of the Foundry Connector is already installed.", view.Body);
+        Assert.Equal("A newer version of the Foundry Connector is already installed.", view.Title);
+        Assert.Equal("Installed: 0.5.0. This setup is 0.4.0, so nothing was changed.", view.Body);
+        Assert.Null(view.LeftLabel);
+        Assert.Equal("Version 0.4.0", view.Footer);
         Assert.Equal("Close", view.PrimaryLabel);
-        Assert.Null(view.SecondaryLabel);
         Assert.False(view.CanCancel);
+    }
 
-        var second = Fresh();
-        second.Install();
-        second.Done(new SetupResult(1638, false, null));
-        Assert.Equal(SetupPage.NewerInstalled, second.Page);
-        Assert.Equal("Foundry Connector is up to date", second.Title);
+    [Fact]
+    public void Error_1638_shows_the_newer_installed_page_even_when_the_installed_version_is_unknown()
+    {
+        var view = Fresh();
+        view.Install();
+        view.Done(new SetupResult(1638, false, null));
+
+        Assert.Equal(SetupPage.NewerInstalled, view.Page);
+        Assert.Equal("A newer version of the Foundry Connector is already installed.", view.Title);
+        Assert.Equal("This setup is 0.5.0, so nothing was changed.", view.Body);
     }
 
     [Fact]
     public void An_uninstall_request_starts_straight_on_removing()
     {
         var view = new SetupViewModel();
-        view.Start(new SetupStart("0.5.0", "0.5.0", false, true, false, @"C:\Program Files\FoundryConnector"));
+        view.Start(new SetupStart("0.5.0", "0.5.0", false, true, false, DefaultFolder));
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal("Removing Foundry Connector", view.Title);
         Assert.Equal("Removing Foundry Connector...", view.StepText);
-        Assert.Equal("Cancel", view.SecondaryLabel);
+        Assert.Equal("Cancel", view.LeftLabel);
         Assert.True(view.CanCancel);
     }
 
@@ -361,10 +424,73 @@ public sealed class SetupViewModelTests
     public void A_repair_request_starts_straight_on_repairing()
     {
         var view = new SetupViewModel();
-        view.Start(new SetupStart("0.5.0", "0.5.0", false, false, true, @"C:\Program Files\FoundryConnector"));
+        view.Start(new SetupStart("0.5.0", "0.5.0", false, false, true, DefaultFolder));
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal("Repairing Foundry Connector", view.Title);
         Assert.Equal("Preparing...", view.StepText);
+    }
+
+    [Fact]
+    public void Files_in_use_shows_the_open_page_with_only_its_own_two_sentences()
+    {
+        var view = Fresh("0.4.0");
+        view.Install();
+        view.Progress(new SetupProgress(40, SetupStep.Installing));
+        view.FilesInUse();
+
+        Assert.Equal(SetupPage.FilesInUse, view.Page);
+        Assert.Equal("Foundry Connector is open", view.Title);
+        Assert.Equal("Foundry Connector is open. Setup will close it and start it again.", view.Body);
+        Assert.Equal(string.Empty, view.Note);
+        Assert.Equal("Cancel", view.LeftLabel);
+        Assert.True(view.CanCancel);
+        Assert.Equal("Continue", view.PrimaryLabel);
+        Assert.Null(view.LinkLabel);
+        Assert.Null(view.SecondaryLabel);
+    }
+
+    [Fact]
+    public void Continuing_after_files_in_use_returns_to_the_progress_page_where_it_was()
+    {
+        var view = Fresh("0.4.0");
+        view.Install();
+        view.Progress(new SetupProgress(40, SetupStep.Installing));
+        view.FilesInUse();
+        view.Progress(new SetupProgress(45, SetupStep.Installing));
+        Assert.Equal(SetupPage.FilesInUse, view.Page);
+
+        view.ContinueAfterFilesInUse();
+
+        Assert.Equal(SetupPage.Progress, view.Page);
+        Assert.Equal("Updating Foundry Connector", view.Title);
+        Assert.Equal(45, view.Percent);
+        Assert.Equal("Installing files...", view.StepText);
+        Assert.True(view.CanCancel);
+    }
+
+    [Fact]
+    public void Cancelling_on_the_files_in_use_page_moves_to_the_cancelling_page()
+    {
+        var view = Fresh("0.4.0");
+        view.Install();
+        view.Progress(new SetupProgress(40, SetupStep.Installing));
+        view.FilesInUse();
+        view.Cancel();
+
+        Assert.Equal(SetupPage.Cancelling, view.Page);
+        Assert.Equal(40, view.Percent);
+        Assert.False(view.CanCancel);
+    }
+
+    [Fact]
+    public void Files_in_use_is_ignored_away_from_the_progress_page()
+    {
+        var view = Fresh();
+        view.FilesInUse();
+        Assert.Equal(SetupPage.Welcome, view.Page);
+
+        view.ContinueAfterFilesInUse();
+        Assert.Equal(SetupPage.Welcome, view.Page);
     }
 }
