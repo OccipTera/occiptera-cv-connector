@@ -18,7 +18,9 @@ public sealed record DownloadRow(
     bool CanRetry,
     bool CanStop,
     bool StopNeedsConfirm,
-    string? JobNote);
+    string? JobNote,
+    string? WaitingJobKind = null,
+    string? WaitingJobName = null);
 
 /// <summary>
 /// The downloads window's view of the service's runtimes: the downloads in flight (or failed) and the ones already done.
@@ -32,6 +34,12 @@ public sealed class DownloadsViewModel
 
     public bool IsEmpty => Rows.Count == 0 && FinishedRows.Count == 0;
 
+    /// <summary>The tooltip of a Pause that is not available because a job waits for the download.</summary>
+    public const string PauseUnavailableTip = "Pause is not available while a job waits for this download";
+
+    /// <summary>The line under a download a job waits for (the mock's second note).</summary>
+    public const string PauseUnavailableNote = "Pause is not available until the job has what it needs.";
+
     public string EmptyText { get; } = "Nothing is downloading. Runtimes download here before their first job.";
 
     public DownloadsViewModel(StatusDto status, IReadOnlyList<RuntimeStatus>? finished = null)
@@ -42,7 +50,7 @@ public sealed class DownloadsViewModel
                 or RuntimePhase.Verifying
                 or RuntimePhase.Updating
                 or RuntimePhase.Failed)
-            .Select(BuildRow)
+            .Select(r => BuildRow(r, status.Runs))
             .ToList();
 
         FinishedRows = (finished ?? [])
@@ -68,7 +76,7 @@ public sealed class DownloadsViewModel
     private static string Title(RuntimeStatus runtime) =>
         $"{Format.Capitalise(runtime.Role)} runtime {runtime.Version}";
 
-    private static DownloadRow BuildRow(RuntimeStatus runtime)
+    private static DownloadRow BuildRow(RuntimeStatus runtime, IReadOnlyList<RunStatus>? runs)
     {
         var waiting = !string.IsNullOrEmpty(runtime.WaitingJobKind);
         var downloading = runtime.Phase is RuntimePhase.Downloading or RuntimePhase.Updating;
@@ -104,7 +112,12 @@ public sealed class DownloadsViewModel
             runtime.Phase == RuntimePhase.Failed,
             runtime.Phase != RuntimePhase.Verifying,
             waiting,
-            waiting ? $"A {runtime.WaitingJobKind} job is waiting for this download" : null);
+            waiting ? $"A {runtime.WaitingJobKind} job is waiting for this download" : null,
+            waiting ? runtime.WaitingJobKind : null,
+            waiting
+                ? (runs ?? []).FirstOrDefault(r => r.Phase == RunPhase.Preparing
+                    && string.Equals(r.Kind, runtime.WaitingJobKind, StringComparison.OrdinalIgnoreCase))?.JobName
+                : null);
     }
 
     private static string? TimeLeft(RuntimeStatus runtime) =>

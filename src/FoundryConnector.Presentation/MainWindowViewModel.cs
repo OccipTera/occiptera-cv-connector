@@ -33,7 +33,9 @@ public sealed record GpuRow(
     string StatusWord,
     string StatusKey,
     bool IsOn,
-    string? Note);
+    string? Note,
+    string? InUseKind = null,
+    string? InUseJobName = null);
 
 /// <summary>One job row: what it is, how far it is, when it started and which stop the window offers.</summary>
 public sealed record JobRow(
@@ -82,6 +84,9 @@ public sealed class MainWindowViewModel
     /// <summary>How many runtimes are being fetched: the badge on the downloads button.</summary>
     public int DownloadsBadge { get; }
 
+    /// <summary>The line on the not-paired hero: the GPU this computer would offer, or null when none was found.</summary>
+    public string? HeroGpuLine { get; }
+
     public bool CanPause { get; }
 
     public bool CanResume { get; }
@@ -93,7 +98,8 @@ public sealed class MainWindowViewModel
         Mode = status.State == ConnectorState.NotPaired ? MainWindowMode.NotPaired : MainWindowMode.Cards;
         Header = BuildHeader(status);
         Notice = BuildNotice(status);
-        Gpus = status.Gpus.Select(BuildGpu).ToList();
+        Gpus = status.Gpus.Select(g => BuildGpu(g, status.Runs)).ToList();
+        HeroGpuLine = BuildHeroLine(status.Gpus);
         AllGpusOff = Gpus.Count > 0 && Gpus.All(g => !g.IsOn);
         AllGpusOffText = "No GPU is on: this computer takes no GPU jobs.";
         Jobs = (status.Runs ?? []).Select(r => BuildJob(r, status.Runtimes)).ToList();
@@ -152,6 +158,7 @@ public sealed class MainWindowViewModel
         CanPause = canPause;
         CanResume = canResume;
         DownloadsEnabled = downloadsEnabled;
+        HeroGpuLine = null;
     }
 
     private static HeaderView BuildHeader(StatusDto status)
@@ -213,7 +220,25 @@ public sealed class MainWindowViewModel
         return null;
     }
 
-    private static GpuRow BuildGpu(GpuStatus gpu)
+    private static string? BuildHeroLine(IReadOnlyList<GpuStatus> gpus)
+    {
+        if (gpus.Count == 0)
+        {
+            return null;
+        }
+
+        var first = gpus[0];
+        var name = first.Name.StartsWith("NVIDIA ", StringComparison.OrdinalIgnoreCase) ? first.Name[7..] : first.Name;
+        var line = $"Found {name} ({Math.Round(first.VramMb / 1024.0).ToString("0", CultureInfo.InvariantCulture)} GB)";
+        if (!string.IsNullOrEmpty(first.Driver))
+        {
+            line += $", driver {first.Driver}";
+        }
+
+        return gpus.Count > 1 ? $"{line} and {gpus.Count - 1} more" : line;
+    }
+
+    private static GpuRow BuildGpu(GpuStatus gpu, IReadOnlyList<RunStatus>? runs)
     {
         var detail = $"{Math.Round(gpu.VramMb / 1024.0).ToString("0", CultureInfo.InvariantCulture)} GB · "
             + $"{(gpu.FreeVramMb / 1024.0).ToString("0.0", CultureInfo.InvariantCulture)} GB free"
@@ -239,7 +264,12 @@ public sealed class MainWindowViewModel
             (statusWord, statusKey, note) = ("Available", "ok", null);
         }
 
-        return new GpuRow(gpu.Uuid, gpu.Name, detail, statusWord, statusKey, gpu.Enabled, note);
+        var holder = string.IsNullOrEmpty(gpu.InUseBy)
+            ? null
+            : (runs ?? []).FirstOrDefault(r => string.Equals(r.Kind, gpu.InUseBy, StringComparison.OrdinalIgnoreCase));
+        return new GpuRow(
+            gpu.Uuid, gpu.Name, detail, statusWord, statusKey, gpu.Enabled, note,
+            string.IsNullOrEmpty(gpu.InUseBy) ? null : Format.KindWord(gpu.InUseBy!), holder?.JobName);
     }
 
     private static JobRow BuildJob(RunStatus run, IReadOnlyList<RuntimeStatus>? runtimes)
