@@ -34,7 +34,18 @@ public partial class PairingWindow : Window
         MachineBox.Text = _machineName;
         CodeBox.TextChanged += (_, _) => OnEdited();
         MachineBox.TextChanged += (_, _) => OnEdited();
-        PrimaryButton.Click += async (_, _) => await OnPrimaryAsync();
+        PrimaryButton.Click += async (_, _) =>
+        {
+            try
+            {
+                await OnPrimaryAsync();
+            }
+            catch (Exception ex)
+            {
+                // Whatever else goes wrong here is logged and shown in the window; it must not reach the dispatcher and end the tray.
+                ReportUnexpected(ex);
+            }
+        };
         SecondaryButton.Click += (_, _) => Close();
         ChecksLink.Visibility = runChecks is null ? Visibility.Collapsed : Visibility.Visible;
         ChecksLink.Click += (_, _) => _runChecks?.Invoke();
@@ -49,6 +60,10 @@ public partial class PairingWindow : Window
             catch (Exception ex) when (ex is ServiceNotRunningException or PipeCallFailedException)
             {
                 // No service: the window still opens; the pairing will say the service is not running.
+            }
+            catch (Exception ex)
+            {
+                TrayLog.Default.Write("The pairing window could not read the GPUs", ex);
             }
 
             RenderEnter();
@@ -130,11 +145,28 @@ public partial class PairingWindow : Window
         {
             ShowProblem(ex.Message, code);
         }
+        catch (Exception ex)
+        {
+            TrayLog.Default.Write("Pairing failed unexpectedly", ex);
+            ShowProblem(UnexpectedProblem, code);
+        }
         finally
         {
             _busy = false;
             SecondaryButton.IsEnabled = true;
         }
+    }
+
+    private static string UnexpectedProblem => $"Something went wrong. Details are in {TrayLog.Default.FilePath}.";
+
+    private void ReportUnexpected(Exception ex)
+    {
+        TrayLog.Default.Write("The pairing window failed", ex);
+        ProblemText.Text = UnexpectedProblem;
+        ProblemBand.Visibility = Visibility.Visible;
+        SetControlsEnabled(true);
+        PrimaryButton.IsEnabled = true;
+        SecondaryButton.IsEnabled = true;
     }
 
     private void ShowPaired(string pairedAs)
@@ -174,7 +206,7 @@ public partial class PairingWindow : Window
     // The service names a wrong or expired code in one sentence; the problems of the machine (no GPU, an old driver, no server, no service) are not about the code.
     private static bool IsCodeProblem(string message) =>
         message != PairingViewModel.Problems.NoGpu && message != PairingViewModel.Problems.DriverTooOld
-        && message != PairingViewModel.Problems.ServerUnreachable && message != PairingViewModel.Problems.ServiceNotRunning;
+        && message != PairingViewModel.Problems.ServerUnreachable && message != UnexpectedProblem && message != PairingViewModel.Problems.ServiceNotRunning;
 
     private void ShowForm()
     {

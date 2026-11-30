@@ -284,14 +284,24 @@ public sealed class TrayApp : IDisposable
             return;
         }
 
-        _pairingWindow = new PairingWindow(_controller, _theme, _webUrl, runChecks: () => Fire(ShowChecksAsync));
-        _pairingWindow.Closed += (_, _) =>
+        try
         {
+            _pairingWindow = new PairingWindow(_controller, _theme, _webUrl, runChecks: () => Fire(ShowChecksAsync));
+            _pairingWindow.Closed += (_, _) =>
+            {
+                _pairingWindow = null;
+                Fire(RefreshAsync);
+            };
+            _pairingWindow.Show();
+            _pairingWindow.Activate();
+        }
+        catch (Exception ex)
+        {
+            // The dialog could not be built or shown: say so and log it, never end the tray.
             _pairingWindow = null;
-            Fire(RefreshAsync);
-        };
-        _pairingWindow.Show();
-        _pairingWindow.Activate();
+            TrayLog.Default.Write("The pairing window could not open", ex);
+            ConfirmWindow.Inform(_theme, null, TrayStatusViewModel.AppTitle, Program.ErrorMessage(TrayLog.Default));
+        }
     }
 
     /// <summary>Runs an async handler from an event: an exception is shown to the person, never left to end the tray.</summary>
@@ -308,6 +318,11 @@ public sealed class TrayApp : IDisposable
             catch (Exception ex) when (ex is ServiceNotRunningException or PipeCallFailedException)
             {
                 ConfirmWindow.Inform(_theme, null, TrayStatusViewModel.AppTitle, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                TrayLog.Default.Write("A tray action failed", ex);
+                ConfirmWindow.Inform(_theme, null, TrayStatusViewModel.AppTitle, Program.ErrorMessage(TrayLog.Default));
             }
         }
     }

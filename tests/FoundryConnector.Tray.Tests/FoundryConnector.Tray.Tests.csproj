@@ -6,6 +6,8 @@
     <!-- The tray project targets the Windows desktop; testing it from Linux CI needs the Windows targeting pack. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWPF>true</UseWPF>
+    <!-- Run as the tray runs: with the operating system's culture data (see the tray project). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>

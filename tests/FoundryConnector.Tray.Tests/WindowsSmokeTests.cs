@@ -58,23 +58,7 @@ public sealed class WindowsSmokeTests
     [Fact]
     public void The_windows_load_and_the_flyout_draws_every_state_in_both_themes()
     {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                Run();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-
-        Assert.Null(failure);
+        WpfHost.Run(Run);
     }
 
     private static void Pump(Task task)
@@ -194,7 +178,7 @@ public sealed class WindowsSmokeTests
 
     private static void Run()
     {
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var app = WpfHost.App;
         using var theme = new ThemeService(new MemoryStore(ThemePreference.Light), new FakeSystem(), ThemeResources.Apply);
 
         var brush = (SolidColorBrush)app.FindResource("Surface");
@@ -264,7 +248,5 @@ public sealed class WindowsSmokeTests
         var glyph = new Glyph("check", 20);
         glyph.Measure(new Size(100, 100));
         Assert.Equal(new Size(20, 20), glyph.DesiredSize);
-
-        app.Shutdown();
     }
 }

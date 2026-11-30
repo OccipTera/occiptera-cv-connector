@@ -16,6 +16,9 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- build/publish.ps1 publishes the tray as one self-contained file and ships only that file: WPF's native libraries must be inside it. -->
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Directory.Build.props turns invariant globalization on for the CLI and the service. WPF's text engine creates CultureInfo("en") the first time a TextBox is laid
+         out, which throws in invariant mode and ended the tray when Pair opened (bug 45). The tray uses the operating system's culture data. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\FoundryConnector.Core\FoundryConnector.Core.csproj" />
