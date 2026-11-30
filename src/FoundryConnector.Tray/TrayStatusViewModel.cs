@@ -30,7 +30,9 @@ public sealed record TrayMenu(
     bool CanOpenFoundry,
     bool CanShowLogs,
     bool CanRunChecks,
-    bool CanQuit);
+    bool CanQuit,
+    bool CanOpenWindow = true,
+    string? DownloadsLabel = null);
 
 /// <summary>
 /// The tray's whole view of the service, mapped from the pipe's <see cref="StatusDto"/> (04 section 2a): icon, tooltip and menu
@@ -85,7 +87,7 @@ public sealed class TrayStatusViewModel
         "The connector service is not running. Start it with `foundry-connector run`, or install it with `foundry-connector install`.",
         null,
         TrayIcon.ServiceNotRunning,
-        new TrayMenu(false, false, false, false, false, false, false, true),
+        new TrayMenu(false, false, false, false, false, false, false, true, CanOpenWindow: true, DownloadsLabel: null),
         false));
 
     private static View Build(StatusDto status)
@@ -139,9 +141,19 @@ public sealed class TrayStatusViewModel
             CanOpenFoundry: !string.IsNullOrEmpty(status.WebUrl),
             CanShowLogs: true,
             CanRunChecks: true,
-            CanQuit: true);
+            CanQuit: true,
+            CanOpenWindow: true,
+            DownloadsLabel: DownloadsLabel(status));
 
         return new View(label, detail, progress, icon, menu, status.State == ConnectorState.NeedsAttention);
+    }
+
+    /// <summary>"1 active" while runtimes are queued, downloading, paused, being checked or updated; null when none are.</summary>
+    private static string? DownloadsLabel(StatusDto status)
+    {
+        var active = status.Runtimes?.Count(r => r.Phase is RuntimePhase.Queued or RuntimePhase.Downloading or RuntimePhase.Paused
+            or RuntimePhase.Verifying or RuntimePhase.Updating) ?? 0;
+        return active > 0 ? $"{active} active" : null;
     }
 }
 
