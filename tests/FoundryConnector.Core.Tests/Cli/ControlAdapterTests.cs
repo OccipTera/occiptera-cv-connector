@@ -56,7 +56,7 @@ public sealed class ControlAdapterTests : IDisposable
     }
 
     private readonly FakeClock _clock = new();
-    private readonly ApiAddress _address = new(new Uri("https://placeholder.example"));
+    private readonly ApiAddress _address = new(new Uri("https://api.current.test"));
     private readonly PairingApi _api = new();
     private readonly FakeGpuProbe _probe = new();
     private readonly FakeRuntime _runtime = new();
@@ -116,7 +116,7 @@ public sealed class ControlAdapterTests : IDisposable
         _secrets.Credential = null;
         _api.PairError = new ConnectorApiException(0, "http.unreachable", "the API could not be reached", new HttpRequestException("No such host is known."));
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example", CancellationToken.None);
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.test", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal(PairFailure.ServerUnreachable, outcome.Message);
@@ -128,18 +128,20 @@ public sealed class ControlAdapterTests : IDisposable
     public async Task Pairing_with_an_address_uses_it_and_afterwards_the_one_the_server_names()
     {
         _secrets.Credential = null;
-        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.hosted.example");
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.hosted.test");
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example/", CancellationToken.None);
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.test/", CancellationToken.None);
 
         Assert.True(outcome.Ok);
-        Assert.Equal("https://api.hosted.example/", _address.Current.AbsoluteUri);
-        Assert.Equal("https://api.hosted.example", _configStore.Config.ApiBaseUrl);
+        Assert.Equal("https://api.hosted.test/", _address.Current.AbsoluteUri);
+        Assert.Equal("https://api.hosted.test", _configStore.Config.ApiBaseUrl);
     }
 
     [Theory]
     [InlineData("http://api.example.com")]
     [InlineData("https://127.0.0.1:8000")]
+    [InlineData("")]
+    [InlineData("not a url")]
     [InlineData("not an address")]
     public async Task An_address_the_service_would_not_start_with_is_refused_before_anything_is_sent(string given)
     {
@@ -158,7 +160,7 @@ public sealed class ControlAdapterTests : IDisposable
         var before = _address.Current;
         _api.PairAnswer = null; // the server rejects the code
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.example", CancellationToken.None);
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", "https://api.hosted.test", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal(before, _address.Current);
@@ -255,5 +257,53 @@ public sealed class ControlAdapterTests : IDisposable
     public async Task Stop_current_run_asks_the_loop_and_says_whether_something_was_running()
     {
         Assert.False(await _control.StopCurrentRunAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Pair_without_an_address_and_with_the_placeholder_is_refused_before_any_call()
+    {
+        // The window sends no address; a build made without one holds the placeholder. Nothing may be sent to it.
+        _address.Current = new Uri(FoundryConnector.Cli.Defaults.PlaceholderApiBaseUrl);
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com");
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(FoundryConnector.Cli.ApiUrlPolicy.NoAddressMessage, outcome.Message);
+        Assert.Contains("no API address", outcome.Message);
+        Assert.Empty(_api.Pairs);
+        Assert.Null(_secrets.Credential);
+    }
+
+    [Fact]
+    public async Task Pair_without_an_address_and_with_a_real_default_pairs()
+    {
+        _address.Current = new Uri("https://api.real-host.test");
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.real-host.test");
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.True(outcome.Ok);
+        Assert.Single(_api.Pairs);
+    }
+
+    [Theory]
+    [InlineData("http://api.hosted.test")]
+    [InlineData("https://localhost:8000")]
+    [InlineData("https://127.0.0.1:8000")]
+    public async Task Pair_with_a_server_named_address_that_is_http_or_loopback_is_not_accepted(string named)
+    {
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), named);
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(PairFailure.ServerAddressRefused, outcome.Message);
+        Assert.Equal(new Uri("https://api.current.test"), _address.Current); // the address is not moved
+        Assert.Null(_secrets.Credential);
+        Assert.NotEqual(named, _configStore.Config.ApiBaseUrl);
     }
 }

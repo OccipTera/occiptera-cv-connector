@@ -88,7 +88,7 @@ public sealed class PairCommandTests : IDisposable
         // No --api: the default is still the placeholder, so the pairing is refused before anything is sent.
         var code = await Dispatch("pair", "ABCDEF12");
         Assert.Equal(ExitCodes.BadUsage, code);
-        Assert.Contains("not set yet", _streams.ErrText);
+        Assert.Contains("no API address", _streams.ErrText);
         Assert.Contains("--api", _streams.ErrText);
     }
 
@@ -121,7 +121,12 @@ public sealed class PairCommandTests : IDisposable
     [Fact]
     public void The_placeholder_default_is_named_in_one_place()
     {
+        // The test build is made without -ApiUrl, so it holds the placeholder; one place decides what a placeholder is.
         Assert.True(Defaults.ApiBaseUrlIsPlaceholder);
         Assert.Contains("https://", Defaults.ApiBaseUrl);
+        Assert.True(ApiUrlPolicy.IsPlaceholder("https://api.cvfoundry.example"));
+        Assert.False(ApiUrlPolicy.IsPlaceholder("https://api.example.com"));
+        Assert.False(ApiUrlPolicy.IsPlaceholder("https://cvf-dev-api.bravecliff-377503ae.canadaeast.azurecontainerapps.io"));
+        Assert.False(ApiUrlPolicy.MustNotBeUsed("https://api.cvfoundry.example", dev: true));
     }
 }

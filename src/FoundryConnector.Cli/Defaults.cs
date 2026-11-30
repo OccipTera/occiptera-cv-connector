@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace FoundryConnector.Cli;
 
 /// <summary>
@@ -6,11 +8,22 @@ namespace FoundryConnector.Cli;
 /// </summary>
 public static class Defaults
 {
-    // TODO: the real address is not decided yet; pairing refuses this placeholder until it is (the user must give --api).
-    public const string ApiBaseUrl = "https://api.cvfoundry.example";
+    /// <summary>What a build keeps when it was not given an address: a host that never resolves, which pairing refuses.</summary>
+    public const string PlaceholderApiBaseUrl = "https://api.cvfoundry.example";
+
+    /// <summary>
+    /// The API address this build was made for: build/publish.ps1 -ApiUrl writes it into the assembly (the <c>ConnectorApiUrl</c> build
+    /// property), so it sits inside the signed program. A build made without it holds the placeholder.
+    /// </summary>
+    public static string ApiBaseUrl { get; } =
+        typeof(Defaults).Assembly
+            .GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "ConnectorApiUrl")?.Value is { Length: > 0 } baked
+            ? baked
+            : PlaceholderApiBaseUrl;
 
     /// <summary>True while <see cref="ApiBaseUrl"/> is still the placeholder, so pairing can refuse to use it silently.</summary>
-    public static bool ApiBaseUrlIsPlaceholder => ApiBaseUrl.EndsWith(".example", StringComparison.Ordinal);
+    public static bool ApiBaseUrlIsPlaceholder => ApiUrlPolicy.IsPlaceholder(ApiBaseUrl);
 
     /// <summary>The local pipe between the service and the command line (04 section 2a).</summary>
     public const string PipeName = "FoundryConnector";

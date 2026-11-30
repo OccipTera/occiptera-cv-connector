@@ -36,6 +36,12 @@ public sealed class DoctorCommand : Command
 
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var url = string.IsNullOrWhiteSpace(config.ApiBaseUrl) ? Defaults.ApiBaseUrl : config.ApiBaseUrl;
+        if (ApiUrlPolicy.MustNotBeUsed(url, dev: args.Has("dev")))
+        {
+            // The checks reach the API: with no real address they would only fail with a DNS error, so say what is wrong instead.
+            context.Error(ApiUrlPolicy.NoAddressMessage);
+            return ExitCodes.Failed;
+        }
 
         using var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         var api = new ConnectorApiClient(new Uri(url), http, secrets, new Host.RealClock());

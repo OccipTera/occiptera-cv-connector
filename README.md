@@ -56,7 +56,7 @@ Click the tray icon and choose **Open Foundry Connector** (or start it from the 
 ```
 dotnet build -warnaserror
 dotnet test
-build/publish.ps1 -Version 0.1.0      # Windows: single-file executables and the MSI in build/
+build/publish.ps1 -Version 0.1.0 -ApiUrl https://<the environment's API address>   # the address is built into the program; Windows: single-file executables and the MSI in build/
 ```
 
 To try it against a local API without the installer: build a bundle with `scripts/bundle/build_local.py` in the infrastructure repository (it signs
