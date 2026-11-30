@@ -1,0 +1,258 @@
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using FoundryConnector.Presentation.Setup;
+using WixToolset.BootstrapperApplicationApi;
+
+namespace FoundryConnector.Setup;
+
+/// <summary>
+/// The thin glue between the Burn engine and <see cref="SetupFlow"/>: each engine event is turned into the flow's own inputs and handed to the window's
+/// thread, and the flow's decisions are turned back into engine calls. Everything that decides something is in <c>Logic/</c> and tested; this file only wires.
+/// </summary>
+internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
+{
+    private const string MsiPackageId = "FoundryConnectorMsi";
+    private const string InstallFolderVariable = "InstallFolder";
+    private const string LogVariable = "WixBundleLog";
+
+    private IEngine? _engine;
+    private SetupMode _mode = new(SetupDisplay.Full, SetupRequest.Install);
+    private DetectionTracker _detection = new("0.0.0");
+    private StepTracker _steps = new(SetupOperation.Install);
+    private SetupFlow? _flow;
+    private Dispatcher? _dispatcher;
+    private Application? _application;
+    private SetupWindow? _window;
+    private IntPtr _windowHandle;
+    private int _exitCode;
+
+    protected override void OnCreate(CreateEventArgs args)
+    {
+        base.OnCreate(args);
+        _engine = args.Engine;
+        _mode = new SetupMode(WixMapping.Display(args.Command.Display), WixMapping.Request(args.Command.Action));
+        _detection = new DetectionTracker(ThisVersion());
+    }
+
+    protected override void Run()
+    {
+        var engine = _engine ?? throw new InvalidOperationException("The engine is not ready.");
+        engine.Log(LogLevel.Standard, $"Foundry Connector setup {_detection.ThisVersion}: display {_mode.Display}, request {_mode.Request}.");
+
+        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        _application = application;
+        _dispatcher = application.Dispatcher;
+        SetupTheme.Apply(application);
+
+        var view = new SetupViewModel();
+        var flow = new SetupFlow(
+            view, _mode, this, new FinishChecker(new PipeStatusSource(), new RegistryRunKeyReader()), new ShellProcessStarter(), File.Exists, Environment.SystemDirectory);
+        _flow = flow;
+        flow.CloseRequested += application.Shutdown;
+
+        if (_mode.ShowsWindow)
+        {
+            _window = new SetupWindow(flow, passive: _mode.Display == SetupDisplay.Passive);
+            _window.Show();
+            _windowHandle = new WindowInteropHelper(_window).EnsureHandle();
+        }
+
+        // Detect runs on a worker thread: the engine calls back on it, and each callback is handed to the window's thread.
+        _ = Task.Run(engine.Detect);
+        application.Run();
+
+        engine.Quit(_exitCode);
+    }
+
+    // ---- ISetupEngine: the flow's calls to the engine, each on a worker thread (the engine blocks until its phase ends). ----
+
+    void ISetupEngine.Plan(SetupOperation operation)
+    {
+        _steps = new StepTracker(operation);
+        _ = Task.Run(() => _engine!.Plan(WixMapping.Action(operation)));
+    }
+
+    void ISetupEngine.Apply()
+    {
+        var handle = _windowHandle;
+        _ = Task.Run(() => _engine!.Apply(handle));
+    }
+
+    void ISetupEngine.SetInstallFolder(string folder) => _engine!.SetVariableString(InstallFolderVariable, folder, false);
+
+    void ISetupEngine.Quit(int exitCode) => _exitCode = exitCode;
+
+    // ---- Detect ----
+
+    protected override void OnDetectRelatedBundle(DetectRelatedBundleEventArgs args)
+    {
+        base.OnDetectRelatedBundle(args);
+        if (args.RelationType == RelationType.Upgrade)
+        {
+            _detection.RelatedVersion(args.Version);
+        }
+    }
+
+    protected override void OnDetectRelatedMsiPackage(DetectRelatedMsiPackageEventArgs args)
+    {
+        base.OnDetectRelatedMsiPackage(args);
+        _detection.RelatedVersion(args.Version);
+    }
+
+    protected override void OnDetectPackageComplete(DetectPackageCompleteEventArgs args)
+    {
+        base.OnDetectPackageComplete(args);
+        if (args.PackageId == MsiPackageId && args.State == PackageState.Present)
+        {
+            _detection.PackagePresent();
+        }
+    }
+
+    protected override void OnDetectComplete(DetectCompleteEventArgs args)
+    {
+        base.OnDetectComplete(args);
+        var start = _detection.Build(_mode, DefaultFolder());
+        OnWindowThread(() => _flow!.Detected(start));
+    }
+
+    // ---- Plan and apply ----
+
+    protected override void OnPlanComplete(PlanCompleteEventArgs args)
+    {
+        base.OnPlanComplete(args);
+        var status = args.Status;
+        OnWindowThread(() => _flow!.Planned(status >= 0, status));
+    }
+
+    protected override void OnCachePackageBegin(CachePackageBeginEventArgs args)
+    {
+        base.OnCachePackageBegin(args);
+        _steps.Caching();
+    }
+
+    protected override void OnExecutePackageBegin(ExecutePackageBeginEventArgs args)
+    {
+        base.OnExecutePackageBegin(args);
+        _steps.Executing();
+    }
+
+    protected override void OnExecuteMsiMessage(ExecuteMsiMessageEventArgs args)
+    {
+        base.OnExecuteMsiMessage(args);
+        _steps.Message(args.Message);
+        if (args.Data is { } data)
+        {
+            foreach (var item in data)
+            {
+                _steps.Message(item);
+            }
+        }
+
+        CancelIfAsked(args);
+    }
+
+    protected override void OnProgress(ProgressEventArgs args)
+    {
+        base.OnProgress(args);
+        var percent = args.OverallPercentage;
+        var step = _steps.Current;
+        OnWindowThread(() => _flow!.ApplyProgress(percent, step));
+        CancelIfAsked(args);
+    }
+
+    protected override void OnExecuteProgress(ExecuteProgressEventArgs args)
+    {
+        base.OnExecuteProgress(args);
+        CancelIfAsked(args);
+    }
+
+    protected override void OnCacheAcquireProgress(CacheAcquireProgressEventArgs args)
+    {
+        base.OnCacheAcquireProgress(args);
+        CancelIfAsked(args);
+    }
+
+    protected override void OnExecuteFilesInUse(ExecuteFilesInUseEventArgs args)
+    {
+        base.OnExecuteFilesInUse(args);
+
+        // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Close" is Restart Manager's
+        // close-and-continue; the tray registered for restart and the finished page starts it again.
+        var answered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        OnWindowThread(() => _flow!.FilesInUse(answered.SetResult));
+        var closeAndContinue = !answered.Task.Wait(TimeSpan.FromMinutes(30)) || answered.Task.Result;
+        args.Result = closeAndContinue ? Result.Close : Result.Cancel;
+    }
+
+    protected override void OnError(WixToolset.BootstrapperApplicationApi.ErrorEventArgs args)
+    {
+        base.OnError(args);
+        _engine?.Log(LogLevel.Standard, $"Error {args.ErrorCode} from {args.PackageId}: {args.ErrorMessage}");
+    }
+
+    protected override void OnApplyComplete(ApplyCompleteEventArgs args)
+    {
+        base.OnApplyComplete(args);
+        var status = args.Status;
+        var restart = args.Restart != ApplyRestart.None;
+        var log = LogPath();
+        OnWindowThread(() => _ = _flow!.AppliedAsync(status, restart, log));
+    }
+
+    // ---- helpers ----
+
+    private void CancelIfAsked(ResultEventArgs args)
+    {
+        if (_flow?.CancelRequested == true)
+        {
+            args.Result = Result.Cancel;
+        }
+    }
+
+    private void CancelIfAsked(CancellableHResultEventArgs args)
+    {
+        if (_flow?.CancelRequested == true)
+        {
+            args.Cancel = true;
+        }
+    }
+
+    private void OnWindowThread(Action action) => _dispatcher?.BeginInvoke(action);
+
+    private string ThisVersion()
+    {
+        try
+        {
+            return _engine?.GetVariableVersion("WixBundleVersion") ?? "0.0.0";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return "0.0.0";
+        }
+    }
+
+    private string DefaultFolder()
+    {
+        try
+        {
+            return _engine!.FormatString("[" + InstallFolderVariable + "]");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return @"C:\Program Files\Foundry Connector";
+        }
+    }
+
+    private string? LogPath()
+    {
+        try
+        {
+            return _engine?.GetVariableString(LogVariable);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+}

@@ -107,6 +107,24 @@ public sealed class SetupViewModelTests
     }
 
     [Fact]
+    public void A_folder_that_cannot_be_used_keeps_the_options_page_and_says_what_a_folder_looks_like()
+    {
+        var view = Fresh();
+        view.ShowOptions();
+        view.ShowFolderProblem();
+
+        Assert.Equal(SetupPage.Options, view.Page);
+        Assert.Equal(@"Choose a full folder path on a drive of this computer, for example C:\Program Files\Foundry Connector.", view.Note);
+
+        view.SetFolder(@"D:\Apps\Foundry");
+        Assert.Equal(SetupPage.Welcome, view.Page);
+        Assert.Equal(string.Empty, view.Note);
+
+        view.ShowFolderProblem();
+        Assert.Equal(string.Empty, view.Note);
+    }
+
+    [Fact]
     public void Options_is_not_offered_on_an_update()
     {
         var view = Fresh("0.4.0");

@@ -47,6 +47,7 @@ public sealed class SetupViewModel
     private const string OptionsFolderLabel = "Install folder";
     private const string OptionsBrowse = "Browse";
     private const string OptionsPrimary = "OK";
+    private const string OptionsFolderProblem = @"Choose a full folder path on a drive of this computer, for example C:\Program Files\Foundry Connector.";
 
     private const string ProgressInstallTitle = "Installing Foundry Connector";
     private const string ProgressUpdateTitle = "Updating Foundry Connector";
@@ -224,6 +225,17 @@ public sealed class SetupViewModel
         }
 
         ShowWelcome();
+    }
+
+    /// <summary>The folder typed on the options page cannot be used: the page stays and says what a folder must look like.</summary>
+    public void ShowFolderProblem()
+    {
+        if (Page != SetupPage.Options)
+        {
+            return;
+        }
+
+        Note = OptionsFolderProblem;
     }
 
     /// <summary>The Back button on the options page: back to the welcome page, the folder unchanged.</summary>
