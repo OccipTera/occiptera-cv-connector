@@ -11,12 +11,15 @@ public enum SetupDisplay
     Quiet,
 }
 
-/// <summary>What the command line asked for: install (the default), <c>/repair</c> or <c>/uninstall</c>.</summary>
+/// <summary>What the command line asked for: install (the default), <c>/repair</c>, <c>/uninstall</c> or <c>/?</c>.</summary>
 public enum SetupRequest
 {
     Install,
     Repair,
     Uninstall,
+
+    /// <summary><c>/?</c>: say how to use the command line and end; nothing is detected or changed.</summary>
+    Help,
 }
 
 /// <summary>The command line's decisions, in the setup program's own words (no engine types leave <see cref="WixMapping"/>).</summary>
@@ -27,6 +30,20 @@ internal sealed record SetupMode(SetupDisplay Display, SetupRequest Request)
 
     /// <summary>A window is shown (the full interface, or the progress-only one).</summary>
     public bool ShowsWindow => Display != SetupDisplay.Quiet;
+}
+
+/// <summary>What <c>/?</c> says: the switches setup understands (the engine's own, which this program honours).</summary>
+internal static class SetupUsage
+{
+    public const string Title = "Foundry Connector Setup";
+
+    public const string Text =
+        "FoundryConnectorSetup.exe [/quiet | /passive] [/repair | /uninstall] [/log <file>]\n\n"
+        + "/quiet: no window. Installs, updates, repairs or removes, and ends with the exit code.\n"
+        + "/passive: a window with the progress only.\n"
+        + "/repair: puts back any missing files.\n"
+        + "/uninstall: removes the connector (its logs are kept).\n"
+        + "/log <file>: writes the setup log to this file.";
 }
 
 /// <summary>The only place the engine's enumerations are turned into the setup program's own, so each mapping has a test.</summary>
@@ -43,6 +60,7 @@ internal static class WixMapping
     {
         LaunchAction.Uninstall => SetupRequest.Uninstall,
         LaunchAction.Repair => SetupRequest.Repair,
+        LaunchAction.Help => SetupRequest.Help,
         _ => SetupRequest.Install,
     };
 

@@ -137,7 +137,7 @@ internal sealed partial class SetupPageView : UserControl
         ChecksPanel.Visibility = view.CheckRows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var row in view.CheckRows)
         {
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
             var glyph = new Glyph(row.Ok ? "check" : "talert", 20) { VerticalAlignment = VerticalAlignment.Center };
             glyph.SetResourceReference(Glyph.ForegroundProperty, row.Ok ? "Success" : "Warning");
             line.Children.Add(glyph);

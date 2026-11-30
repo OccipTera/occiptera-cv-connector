@@ -22,7 +22,6 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     private StepTracker _steps = new(SetupOperation.Install);
     private SetupFlow? _flow;
     private Dispatcher? _dispatcher;
-    private Application? _application;
     private SetupWindow? _window;
     private IntPtr _windowHandle;
     private int _exitCode;
@@ -40,8 +39,43 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         var engine = _engine ?? throw new InvalidOperationException("The engine is not ready.");
         engine.Log(LogLevel.Standard, $"Foundry Connector setup {_detection.ThisVersion}: display {_mode.Display}, request {_mode.Request}.");
 
+        // The engine's hand-over runs on a thread that is already in the multithreaded apartment; WPF needs its own single-threaded one.
+        var ui = new Thread(() =>
+        {
+            try
+            {
+                RunWindow(engine);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                engine.Log(LogLevel.Standard, $"The setup window failed: {ex}");
+                _exitCode = SetupOutcome.InstallFailure;
+            }
+        })
+        {
+            Name = "Foundry Connector setup window",
+        };
+        ui.SetApartmentState(ApartmentState.STA);
+        ui.Start();
+        ui.Join();
+
+        engine.Quit(_exitCode);
+    }
+
+    private void RunWindow(IEngine engine)
+    {
+        if (_mode.Request == SetupRequest.Help)
+        {
+            // /?: nothing is detected or changed. Quiet help has nothing to show.
+            if (_mode.ShowsWindow)
+            {
+                MessageBox.Show(SetupUsage.Text, SetupUsage.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+
+            return;
+        }
+
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        _application = application;
         _dispatcher = application.Dispatcher;
         SetupTheme.Apply(application);
 
@@ -61,8 +95,6 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         // Detect runs on a worker thread: the engine calls back on it, and each callback is handed to the window's thread.
         _ = Task.Run(engine.Detect);
         application.Run();
-
-        engine.Quit(_exitCode);
     }
 
     // ---- ISetupEngine: the flow's calls to the engine, each on a worker thread (the engine blocks until its phase ends). ----

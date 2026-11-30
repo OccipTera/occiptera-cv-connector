@@ -22,6 +22,7 @@ public sealed class WixMappingTests
     [InlineData(LaunchAction.Modify, SetupRequest.Install)]
     [InlineData(LaunchAction.Repair, SetupRequest.Repair)]
     [InlineData(LaunchAction.Uninstall, SetupRequest.Uninstall)]
+    [InlineData(LaunchAction.Help, SetupRequest.Help)]
     public void The_command_line_action_becomes_the_request(LaunchAction engine, SetupRequest expected)
     {
         Assert.Equal(expected, WixMapping.Request(engine));
@@ -327,5 +328,19 @@ public sealed class SetupThemeTests
         Assert.True(SetupTheme.IsLight(1));
         Assert.True(SetupTheme.IsLight(null));
         Assert.True(SetupTheme.IsLight("0"));
+    }
+}
+
+public sealed class SetupUsageTests
+{
+    [Theory]
+    [InlineData("/quiet")]
+    [InlineData("/passive")]
+    [InlineData("/repair")]
+    [InlineData("/uninstall")]
+    [InlineData("/log")]
+    public void The_help_names_every_switch_setup_honours(string option)
+    {
+        Assert.Contains(option, SetupUsage.Text, StringComparison.Ordinal);
     }
 }
