@@ -7,14 +7,26 @@ namespace FoundryConnector.Cli;
 /// </summary>
 public static class ApiUrlPolicy
 {
+    /// <summary>What the person sees when this copy has no real API address (the window and the tray show it as is).</summary>
+    public const string NoAddressMessage =
+        "This copy of Foundry Connector has no API address. Install the current version from the web app's Add a machine dialog.";
+
+    /// <summary>True for an address that can never be reached: the placeholder the build keeps when it was given no address (a host under <c>.example</c>).</summary>
+    public static bool IsPlaceholder(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? uri.Host.EndsWith(".example", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("example", StringComparison.OrdinalIgnoreCase)
+            : string.IsNullOrWhiteSpace(url);
+
+    /// <summary>True when <paramref name="url"/> is the placeholder and the service is not in <c>--dev</c>: no network call may be made with it.</summary>
+    public static bool MustNotBeUsed(string? url, bool dev) => !dev && IsPlaceholder(url);
+
     /// <summary>The address to pair with: the given one, or the default; a placeholder default is refused unless one was given.</summary>
     public static string ResolvePairUrl(string? given, bool dev)
     {
         var url = string.IsNullOrWhiteSpace(given) ? Defaults.ApiBaseUrl : given!.Trim();
-        if (!dev && Defaults.ApiBaseUrlIsPlaceholder && string.IsNullOrWhiteSpace(given))
+        if (string.IsNullOrWhiteSpace(given) && MustNotBeUsed(url, dev))
         {
-            throw new UsageException(
-                "the default API address is not set yet; give the address with --api https://…");
+            throw new UsageException(NoAddressMessage + " Or give the address with --api https://…");
         }
 
         Enforce(url, dev);

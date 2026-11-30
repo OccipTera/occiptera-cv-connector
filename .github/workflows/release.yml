@@ -1,10 +1,15 @@
 name: Release
 
-# On a version tag (v0.1.0): builds the Windows installer and the executables, signs the installer when a certificate is configured, writes the
+# On a version tag: builds the Windows installer and the executables, signs the installer when a certificate is configured, writes the
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
 # Optional: WINDOWS_CODE_SIGNING_CERT (base64 of the .pfx) and WINDOWS_CODE_SIGNING_CERT_PASSWORD. Without them the installer is unsigned and Windows SmartScreen warns.
+#
+# One build per environment, because the API address is written into the program (build/publish.ps1 -ApiUrl):
+#   v1.2.3      the production build: the address is the variable API_URL of the GitHub environment "prod". Until that variable is set the
+#               job fails at "The API address", so a production installer is never built with a placeholder or a guessed address.
+#   v1.2.3-dev  the development build: the address is the variable API_URL of the GitHub environment "dev".
 on:
   push:
     tags: ["v*"]
@@ -19,7 +24,11 @@ concurrency:
 jobs:
   release:
     runs-on: windows-latest
+    # The environment is named by the tag; its variable API_URL holds that environment's API address (not a secret).
+    environment: ${{ endsWith(github.ref_name, '-dev') && 'dev' || 'prod' }}
     env:
+      API_URL: ${{ vars.API_URL }}
+      TARGET: ${{ endsWith(github.ref_name, '-dev') && 'dev' || 'prod' }}
       # The secrets context cannot be used in a step's if: it is read here once.
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
       HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
@@ -33,9 +42,20 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "the tag must look like v1.2.3" }
+          $version = "${{ github.ref_name }}".TrimStart("v") -replace '-dev$', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "the tag must look like v1.2.3 or v1.2.3-dev" }
           "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: The API address
+        shell: pwsh
+        run: |
+          $url = "$env:API_URL".Trim()
+          if ($url -eq "") { throw "the $env:TARGET environment has no API_URL variable: set it to that environment's API address before releasing; a build without a real address is never made" }
+          $uri = $null
+          if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne "https" -or $uri.Host -match '(^|\.)example$' -or $uri.Host -eq "localhost") {
+            throw "API_URL of the $env:TARGET environment is not a real https address: '$url'"
+          }
+          Write-Host "Building the $env:TARGET installer for $url"
 
       - name: There is a token to publish with
         shell: pwsh
@@ -44,7 +64,7 @@ jobs:
 
       - name: Build the executables and the installer
         shell: pwsh
-        run: ./build/publish.ps1 -Version "${{ steps.version.outputs.version }}"
+        run: ./build/publish.ps1 -Version "${{ steps.version.outputs.version }}" -ApiUrl "$env:API_URL"
 
       - name: Sign the installer (only with a certificate)
         if: env.HAS_SIGNING_CERT == 'true'
@@ -79,8 +99,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows. Check the download against SHA256SUMS before you run it."
+          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Check the download against SHA256SUMS before you run it."
           if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " This installer is not signed yet: Windows SmartScreen will ask you to confirm." }
           gh release create "${{ github.ref_name }}" (Get-ChildItem out -File | ForEach-Object FullName) `
-            --repo OccipTera/occiptera-cv-connector-releases --draft --title "Foundry Connector ${{ steps.version.outputs.version }}" --notes $notes
+            --repo OccipTera/occiptera-cv-connector-releases --draft --title "Foundry Connector ${{ steps.version.outputs.version }} ($env:TARGET)" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "the release was not created" }

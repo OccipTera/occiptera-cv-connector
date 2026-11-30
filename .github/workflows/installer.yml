@@ -17,6 +17,8 @@ jobs:
   msi:
     runs-on: windows-latest
     env:
+      # These test installers never pair, so any real-looking https address will do; it is not contacted.
+      TEST_API_URL: https://installer-test.invalid
       # The secrets context cannot be used in a step's if: it is read here once.
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
     steps:
@@ -28,8 +30,8 @@ jobs:
       - name: Build the MSI (the current and the previous version, for the upgrade check)
         shell: pwsh
         run: |
-          ./build/publish.ps1 -Version 0.0.1
-          ./build/publish.ps1 -Version 0.1.0
+          ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL
+          ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL
           if (-not (Test-Path "build/FoundryConnector-0.0.1.msi")) { throw "the previous MSI was not produced" }
           if (-not (Test-Path "build/FoundryConnector-0.1.0.msi")) { throw "the MSI was not produced" }
 

@@ -105,6 +105,10 @@ public sealed class ConnectorHost : IAsyncDisposable
         else
         {
             url = Defaults.ApiBaseUrl; // unpaired: the loop will idle, and pairing sets the real address
+            if (ApiUrlPolicy.MustNotBeUsed(url, options.Development))
+            {
+                log.Warning(ApiUrlPolicy.NoAddressMessage + " Pairing is refused until a build with an address is installed.");
+            }
         }
 
         // The trusted keys: the built-in ones, or the developer's file with --dev.

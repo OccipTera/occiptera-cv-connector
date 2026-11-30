@@ -202,6 +202,15 @@ public sealed class ControlAdapter(
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var previous = address.Current;
+
+        // The address this pairing would use must be a real one: the placeholder is never contacted (it would only fail with a DNS error).
+        var target = apiBaseUrl ?? previous.ToString();
+        if (ApiUrlPolicy.MustNotBeUsed(target, development))
+        {
+            log?.Warning("the pairing was refused: this build has no API address");
+            return new PairOutcome(false, ApiUrlPolicy.NoAddressMessage, null);
+        }
+
         if (apiBaseUrl is not null)
         {
             // An unpaired service has no address of its own: the one given is checked by the same rules a start is (https, not this computer,
@@ -237,9 +246,24 @@ public sealed class ControlAdapter(
             return new PairOutcome(false, PairFailure.ServerUnreachable, null);
         }
 
-        // From now on the connector talks to the address the server named.
+        // From now on the connector talks to the address the server named, under the rules a start applies to it (https, not this computer).
         if (Uri.TryCreate(response.ApiBaseUrl, UriKind.Absolute, out var named))
         {
+            try
+            {
+                ApiUrlPolicy.Enforce(response.ApiBaseUrl, development);
+                if (ApiUrlPolicy.MustNotBeUsed(response.ApiBaseUrl, development))
+                {
+                    throw new UsageException("the server named an address that cannot be reached");
+                }
+            }
+            catch (UsageException ex)
+            {
+                address.Current = previous;
+                log?.Warning($"the pairing was refused: the address the server named is not acceptable ({ex.Message})");
+                return new PairOutcome(false, PairFailure.ServerAddressRefused, null);
+            }
+
             address.Current = named;
         }
 
@@ -286,6 +310,9 @@ public sealed class ControlAdapter(
 /// <summary>What a failed pairing says to the person, in words with the fix (04 section 2a). Nothing of the server's answer but its code is used.</summary>
 public static class PairFailure
 {
+    public const string ServerAddressRefused =
+        "The server named an address this connector will not use. Nothing was saved. Try again, and if it keeps happening tell whoever runs the server.";
+
     public const string WrongOrExpiredCode =
         "That code did not work. It may have expired or been used already: make a new one in the web app.";
 
