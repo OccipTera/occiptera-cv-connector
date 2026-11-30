@@ -25,16 +25,21 @@ public sealed class ControlAdapter(
     ApiAddress address,
     bool development,
     ILog? log = null,
-    IClock? clock = null) : IConnectorControl
+    IClock? clock = null,
+    IRuntimeDownloads? downloads = null) : IConnectorControl
 {
     /// <summary>What a window can show: more is cut, so an answer always fits the pipe's line (<see cref="PipeJson.MaxLineBytes"/>).</summary>
     public const int MaxRuns = 8;
 
     public const int MaxGpus = 16;
 
+    public const int MaxRuntimes = 8;
+
     public const int MaxNameLength = 80;
 
     private const int MaxWordLength = 64;
+
+    private const int MaxProblemLength = 160;
 
     public const string RuntimesNotAvailable = "Runtime downloads are not available in this version.";
 
@@ -51,8 +56,13 @@ public sealed class ControlAdapter(
         var snapshot = loop.Snapshot;
         var runs = (snapshot.Runs ?? []).Take(MaxRuns).ToList();
         var now = Now;
+        downloads?.RefreshIfStale();
+        var runtimes = (downloads?.GetStatuses() ?? [])
+            .Take(MaxRuntimes)
+            .Select(r => r with { Role = Cut(r.Role, MaxWordLength) ?? string.Empty, Version = Cut(r.Version, MaxWordLength) ?? string.Empty, Problem = Cut(r.Problem, MaxProblemLength) })
+            .ToList();
         var credential = await secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
-        var paired = credential is not null && !credential.Value.IsEmpty;
+        var paired =credential is not null && !credential.Value.IsEmpty;
 
         // The loop's snapshot says NotPaired until its first tick; a paired machine that has not ticked yet is simply idle.
         var state = snapshot.State == LoopState.NotPaired && paired ? LoopState.Idle : snapshot.State;
@@ -85,7 +95,7 @@ public sealed class ControlAdapter(
             CurrentRun: runs.FirstOrDefault() is { } first
                 ? new CurrentRunStatus(Cut(first.JobName, MaxNameLength) ?? Cut(first.Kind, MaxWordLength) ?? string.Empty, Cut(first.Kind, MaxWordLength) ?? string.Empty, Percent(first.Percent) ?? 0)
                 : null,
-            Preparing: null,
+            Preparing: downloads?.GetActivePreparing(),
             Attention: snapshot.LastError,
             ConnectorVersion: version,
             WebUrl: config.WebUrl,
@@ -100,7 +110,7 @@ public sealed class ControlAdapter(
                     r.Stopping ? RunPhase.Stopping : r.Started ? RunPhase.Running : RunPhase.Preparing,
                     r.StartedAt))
                 .ToList(),
-            Runtimes: []);
+            Runtimes: runtimes);
     }
 
     private static string? Cut(string? text, int length) =>
@@ -161,14 +171,16 @@ public sealed class ControlAdapter(
         await configStore.SaveAsync(config with { DisabledGpuUuids = others }, cancellationToken).ConfigureAwait(false);
     }
 
-    // The download manager is the next sub-task; until then the four operations answer in words and change nothing.
-    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.DownloadAsync(role, cancellationToken);
 
-    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.PauseAsync(role, cancellationToken);
 
-    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.ResumeAsync(role, cancellationToken);
 
-    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.StopAsync(role, cancellationToken);
+
+    /// <summary>The answer of a service started without a download manager: a refusal in words.</summary>
+    private static Task NotAvailable() => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
 
     public async Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {

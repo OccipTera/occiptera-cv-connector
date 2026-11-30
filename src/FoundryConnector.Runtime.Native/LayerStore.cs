@@ -89,7 +89,59 @@ public sealed class LayerStore
         File.Delete(partPath);
     }
 
-    /// <summary>Removes what a crash left behind under <paramref name="layersRoot"/>: <c>.part</c> files and <c>.tmp</c> folders.</summary>
+    /// <summary>
+    /// Whether <paramref name="layer"/> is already here: its folder with a marker naming its digest, or for the code layer its verified <c>.fcl</c> file.
+    /// Nothing is downloaded or changed.
+    /// </summary>
+    public static bool IsPresent(string layersRoot, BundleLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layersRoot);
+        ArgumentNullException.ThrowIfNull(layer);
+        if (layer.Kind == LayerKinds.Code)
+        {
+            return File.Exists(Path.Combine(layersRoot, layer.Sha256 + ".fcl"));
+        }
+
+        var marker = Path.Combine(FolderFor(layersRoot, layer.Sha256), MarkerName);
+        try
+        {
+            return File.Exists(marker) && string.Equals(File.ReadAllText(marker).Trim(), layer.Sha256, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The bytes of an unfinished layer that a download would resume from: what its checkpoint vouches for (or the file's length without one), at most the layer's size.</summary>
+    public static long PartialBytes(string layersRoot, BundleLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layersRoot);
+        ArgumentNullException.ThrowIfNull(layer);
+        var part = new FileInfo(Path.Combine(layersRoot, layer.Sha256 + ".part"));
+        if (!part.Exists)
+        {
+            return 0;
+        }
+
+        var vouched = LayerDownloader.ReadCheckpoint(part.FullName) ?? part.Length;
+        return Math.Min(Math.Min(vouched, part.Length), layer.SizeBytes);
+    }
+
+    /// <summary>Deletes an unfinished layer's <c>.part</c> and its checkpoint. A finished, verified layer is never touched.</summary>
+    public static void DeleteUnfinished(string layersRoot, string sha256)
+    {
+        ArgumentNullException.ThrowIfNull(layersRoot);
+        ArgumentNullException.ThrowIfNull(sha256);
+        var part = Path.Combine(layersRoot, sha256 + ".part");
+        DeleteQuietly(part);
+        DeleteQuietly(LayerDownloader.CheckpointPath(part));
+    }
+
+    /// <summary>
+    /// Removes what a crash left behind under <paramref name="layersRoot"/>: <c>.tmp</c> folders, and <c>.part</c> files that have no checkpoint. A part
+    /// with a checkpoint is kept (cut back to the bytes the checkpoint vouches for) so a download resumes from it; a checkpoint with no part goes.
+    /// </summary>
     public static void RemoveLeftovers(string layersRoot)
     {
         if (!Directory.Exists(layersRoot))
@@ -97,9 +149,31 @@ public sealed class LayerStore
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(layersRoot, "*.part"))
+        foreach (var file in Directory.EnumerateFiles(layersRoot, "*.part").ToList())
         {
-            DeleteQuietly(file);
+            var vouched = LayerDownloader.ReadCheckpoint(file);
+            if (vouched is null)
+            {
+                DeleteQuietly(file);
+                DeleteQuietly(LayerDownloader.CheckpointPath(file));
+                continue;
+            }
+
+            var length = new FileInfo(file).Length;
+            var keep = Math.Min(vouched.Value, length);
+            LayerDownloader.TruncateTo(file, keep);
+            if (keep != vouched.Value)
+            {
+                LayerDownloader.WriteCheckpoint(file, keep);
+            }
+        }
+
+        foreach (var orphan in Directory.EnumerateFiles(layersRoot, "*.part.ok").ToList())
+        {
+            if (!File.Exists(orphan[..^".ok".Length]))
+            {
+                DeleteQuietly(orphan);
+            }
         }
 
         foreach (var folder in Directory.EnumerateDirectories(layersRoot, "*.tmp"))

@@ -14,7 +14,7 @@ namespace FoundryConnector.Runtime.Native;
 /// verified manifest. The manifest is verified before anything in it is believed, and a manifest whose version differs from the one
 /// asked for is refused even though it is signed.
 /// </summary>
-public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
+public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBundles
 {
     private const int MaxManifestBytes = 256 * 1024;
     private const int MaxSignatureBytes = 1024;
@@ -31,6 +31,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
 
     private readonly ConcurrentDictionary<(string Role, string Version), BundleManifest> _verified = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _ensuring = new();
+    private readonly ConcurrentDictionary<(string Role, string Version), BundleManifest> _manifests = new();
+    private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _manifestGates = new();
 
     /// <summary>
     /// The roles this runtime runs, from the connector's config: a new workload needs no connector release, so the list is what the
@@ -47,7 +49,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         string? proxy = null,
         int maxParallelRanges = LayerDownloader.DefaultMaxParallel,
         IClock? clock = null,
-        Func<long>? installedRamMb = null)
+        Func<long>? installedRamMb = null,
+        int rangeBytes = LayerDownloader.RangeBytes)
     {
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(http);
@@ -58,7 +61,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         _bundles = bundles;
         _http = http;
         _verifier = new ManifestVerifier(trustedKeys);
-        _store = new LayerStore(new LayerDownloader(http, clock ?? new RealClock(), maxParallelRanges));
+        _store = new LayerStore(new LayerDownloader(http, clock ?? new RealClock(), maxParallelRanges, rangeBytes));
         _paths = paths;
         _sandbox = sandbox;
         _platform = platform;
@@ -86,7 +89,49 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
         LayerStore.RemoveLeftovers(_paths.Layers);
     }
 
-    public async Task EnsureBundleAsync(string role, string version, IProgress<Preparing>? progress, CancellationToken cancellationToken)
+    public Task EnsureBundleAsync(string role, string version, IProgress<Preparing>? progress, CancellationToken cancellationToken)
+    {
+        IProgress<BundleProgress>? bytes = null;
+        if (progress is not null)
+        {
+            var reportedMb = -1;
+            bytes = new DirectProgress<BundleProgress>(p =>
+            {
+                var mb = (int)(p.DoneBytes >> 20);
+                if (mb != reportedMb)
+                {
+                    reportedMb = mb;
+                    progress.Report(new Preparing(role, version, mb, (int)(p.TotalBytes >> 20)));
+                }
+            });
+        }
+
+        return FetchAsync(role, version, bytes, cancellationToken);
+    }
+
+    public async Task<BundlePresence> GetPresenceAsync(string role, string version, CancellationToken cancellationToken)
+    {
+        var (manifest, _) = await GetManifestAsync(role, version, cancellationToken).ConfigureAwait(false);
+        var layers = manifest.Layers
+            .Select(l =>
+            {
+                var present = LayerStore.IsPresent(_paths.Layers, l);
+                return new LayerPresence(l.Sha256, l.Kind, l.SizeBytes, present, present ? 0 : LayerStore.PartialBytes(_paths.Layers, l));
+            })
+            .ToList();
+        return new BundlePresence(role, version, layers);
+    }
+
+    public void DeleteUnfinished(IEnumerable<string> layerSha256)
+    {
+        ArgumentNullException.ThrowIfNull(layerSha256);
+        foreach (var sha256 in layerSha256)
+        {
+            LayerStore.DeleteUnfinished(_paths.Layers, sha256);
+        }
+    }
+
+    public async Task FetchAsync(string role, string version, IProgress<BundleProgress>? progress, CancellationToken cancellationToken)
     {
         var gate = _ensuring.GetOrAdd((role, version), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -95,6 +140,59 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
             if (_verified.ContainsKey((role, version)))
             {
                 return; // a simultaneous call already made the bundle present
+            }
+
+            var (manifest, links) = await GetManifestAsync(role, version, cancellationToken).ConfigureAwait(false);
+
+            // Progress is over the layers that are actually downloaded: a layer that is already present costs nothing.
+            var missing = manifest.Layers.Where(l => !LayerStore.IsPresent(_paths.Layers, l)).ToList();
+            var total = missing.Sum(l => l.SizeBytes);
+            var finished = 0L;
+            progress?.Report(new BundleProgress(0, total));
+
+            foreach (var layer in missing)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var layerStart = finished;
+                var reporting = new DirectProgress<long>(bytes => progress?.Report(new BundleProgress(layerStart + bytes, total)));
+
+                // The first link is the one the route already gave; a fresh answer is asked for only when one expires.
+                var useGiven = links is not null;
+                Func<Task<string>> freshUrl = async () =>
+                {
+                    if (!useGiven || links is null)
+                    {
+                        links = await _bundles.GetBundleAsync(role, _platform, cancellationToken).ConfigureAwait(false)
+                            ?? throw new BundleInvalidException("the bundle links could not be renewed");
+                    }
+
+                    useGiven = false;
+                    return links.Layers.Single(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal)).Url;
+                };
+
+                await _store.EnsureAsync(_paths.Layers, layer, freshUrl, reporting, cancellationToken).ConfigureAwait(false);
+                finished += layer.SizeBytes;
+            }
+
+            // The layers that were present need no link; a layer that was just fetched does, so a bundle with nothing missing never calls the route.
+            _verified[(role, version)] = manifest;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>The verified manifest of a role at a version, from the route the first time and from memory after. The links that fetched it come back too, for the first download.</summary>
+    private async Task<(BundleManifest Manifest, BundleLinks? Links)> GetManifestAsync(string role, string version, CancellationToken cancellationToken)
+    {
+        var gate = _manifestGates.GetOrAdd((role, version), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_manifests.TryGetValue((role, version), out var known))
+            {
+                return (known, null);
             }
 
             var links = await _bundles.GetBundleAsync(role, _platform, cancellationToken).ConfigureAwait(false);
@@ -131,49 +229,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
                 throw new BundleInvalidException("the manifest is not the version the assignment asked for");
             }
 
-            var total = manifest.Layers.Sum(l => l.SizeBytes);
-            var done = 0L;
-            var reportedMb = -1;
-
-            foreach (var layer in manifest.Layers)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                IProgress<long>? reporting = null;
-                if (layer.Kind != LayerKinds.Code)
-                {
-                    // Progress is over the layers that are actually downloaded: a layer that is already present costs nothing.
-                    var layerStart = done;
-                    reporting = new DirectProgress(bytes =>
-                    {
-                        done = layerStart + bytes;
-                        var mb = (int)(done >> 20);
-                        if (mb != reportedMb)
-                        {
-                            reportedMb = mb;
-                            progress?.Report(new Preparing(role, version, mb, (int)(total >> 20)));
-                        }
-                    });
-                }
-
-                // The first link is the one the route already gave; a fresh answer is asked for only when one expires.
-                var firstUrl = true;
-                Func<Task<string>> freshUrl = async () =>
-                {
-                    if (firstUrl)
-                    {
-                        firstUrl = false;
-                        return links.Layers.Single(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal)).Url;
-                    }
-
-                    links = await _bundles.GetBundleAsync(role, _platform, cancellationToken).ConfigureAwait(false)
-                        ?? throw new BundleInvalidException("the bundle links could not be renewed");
-                    return links.Layers.Single(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal)).Url;
-                };
-
-                await _store.EnsureAsync(_paths.Layers, layer, freshUrl, reporting, cancellationToken).ConfigureAwait(false);
-            }
-
-            _verified[(role, version)] = manifest;
+            _manifests[(role, version)] = manifest;
+            return (manifest, links);
         }
         finally
         {
@@ -343,9 +400,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime
     private sealed class LinkExpiredException : Exception;
 
     /// <summary>Reports at once on the caller's context, so the bytes a layer has put on disk reach the progress without a post.</summary>
-    private sealed class DirectProgress(Action<long> report) : IProgress<long>
+    private sealed class DirectProgress<T>(Action<T> report) : IProgress<T>
     {
-        public void Report(long value) => report(value);
+        public void Report(T value) => report(value);
     }
 
     /// <summary>The clock the downloader's retries use when a test does not inject one.</summary>

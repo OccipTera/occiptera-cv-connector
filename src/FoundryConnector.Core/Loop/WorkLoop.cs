@@ -136,6 +136,13 @@ public sealed class WorkLoop : IAsyncDisposable
     /// <summary>Development mode (<c>run --dev</c>): the validator then also accepts a local, non-TLS API address. Never set in a release start.</summary>
     public bool Development { get; set; }
 
+    /// <summary>
+    /// The download manager. When set, an assignment's runtime is fetched through it (so the window shows the download and a download the user paused
+    /// is resumed), the heartbeat's expected versions are handed to it, and the heartbeat's <c>preparing</c> carries its real megabytes. Without it the
+    /// runtime is fetched directly, as before.
+    /// </summary>
+    public IRuntimeDownloads? Downloads { get; set; }
+
     public LoopSnapshot Snapshot
     {
         get
@@ -418,8 +425,19 @@ public sealed class WorkLoop : IAsyncDisposable
         {
             try
             {
-                await _runtime.EnsureBundleAsync(assignment.Runtime.Role, assignment.Runtime.Version, null, run.CancelSource.Token)
-                    .ConfigureAwait(false);
+                if (Downloads is { } downloads)
+                {
+                    await AwaitDownloadAsync(
+                        downloads.EnsureForRunAsync(
+                            assignment.Runtime.Role, assignment.Runtime.Version, assignment.AttemptId, assignment.Kind, run.CancelSource.Token),
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _runtime.EnsureBundleAsync(assignment.Runtime.Role, assignment.Runtime.Version, null, run.CancelSource.Token)
+                        .ConfigureAwait(false);
+                }
+
                 break;
             }
             catch (BundleInvalidException ex)
@@ -719,8 +737,7 @@ public sealed class WorkLoop : IAsyncDisposable
                 _ => "idle",
             },
             Running: running,
-            Preparing: preparing is null ? null : new Preparing(
-                preparing.Assignment.Runtime.Role, preparing.Assignment.Runtime.Version, 0, 0),
+            Preparing: preparing is null ? null : PreparingOf(preparing.Assignment.Runtime),
             Capabilities: new Capabilities(
                 Gpus: gpus.Select(g => _config.IsGpuDisabled(g.Uuid) ? g with { Disabled = true } : g).ToList(),
                 Platform: _platform,
@@ -733,6 +750,7 @@ public sealed class WorkLoop : IAsyncDisposable
         _pollSeconds = answer.PollSeconds > 0 ? answer.PollSeconds : _pollSeconds;
         _heartbeatSeconds = answer.HeartbeatSeconds > 0 ? answer.HeartbeatSeconds : _heartbeatSeconds;
         _expectedBundles = answer.Bundles;
+        Downloads?.Expect(answer.Bundles);
         _serverKinds = answer.Kinds;
         _runInfo = RunInfoByAttempt(answer.Runs);
 
@@ -749,6 +767,46 @@ public sealed class WorkLoop : IAsyncDisposable
             _lastError = "the server needs a newer connector; update the connector and it will take work again";
             _log.Warning(_lastError);
         }
+    }
+
+    /// <summary>
+    /// Waits for a run's download, and keeps the heartbeat going meanwhile: a runtime of several gigabytes takes minutes, and the server, the web app and the
+    /// window must keep hearing how far it is (the heartbeat's <c>preparing</c>). A heartbeat that fails here is logged and tried again; the tick that follows
+    /// deals with a revoked credential.
+    /// </summary>
+    private async Task AwaitDownloadAsync(Task download, CancellationToken loopToken)
+    {
+        while (!download.IsCompleted)
+        {
+            using var wake = CancellationTokenSource.CreateLinkedTokenSource(loopToken);
+            var pause = SafeDelayAsync(TimeSpan.FromSeconds(EffectiveHeartbeatSeconds), wake.Token);
+            var first = await Task.WhenAny(download, pause).ConfigureAwait(false);
+            await wake.CancelAsync().ConfigureAwait(false);
+            if (ReferenceEquals(first, download) || loopToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            try
+            {
+                await MaybeHeartbeatAsync(null, loopToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                _log.Warning($"a heartbeat during the download of the runtime failed: {Describe(ex)}");
+            }
+        }
+
+        await download.ConfigureAwait(false);
+    }
+
+    /// <summary>The heartbeat's <c>preparing</c> for a run still fetching its runtime: the real megabytes when the download manager has them, else zeros.</summary>
+    private Preparing PreparingOf(RuntimeSpec runtime)
+    {
+        var progress = Downloads?.GetProgress(runtime.Role);
+        return progress is not null && string.Equals(progress.Version, runtime.Version, StringComparison.Ordinal)
+            ? new Preparing(runtime.Role, runtime.Version, progress.DoneMb, progress.TotalMb)
+            : new Preparing(runtime.Role, runtime.Version, 0, 0);
     }
 
     private static Dictionary<string, RunInfo> RunInfoByAttempt(IReadOnlyList<RunInfo>? runs)
