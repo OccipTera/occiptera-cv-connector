@@ -247,24 +247,27 @@ public sealed class ControlAdapter(
         }
 
         // From now on the connector talks to the address the server named, under the rules a start applies to it (https, not this computer).
-        if (Uri.TryCreate(response.ApiBaseUrl, UriKind.Absolute, out var named))
+        // An address that cannot be read is refused as well: it would be saved and stop the next start.
+        try
         {
-            try
+            if (!Uri.TryCreate(response.ApiBaseUrl, UriKind.Absolute, out var named))
             {
-                ApiUrlPolicy.Enforce(response.ApiBaseUrl, development);
-                if (ApiUrlPolicy.MustNotBeUsed(response.ApiBaseUrl, development))
-                {
-                    throw new UsageException("the server named an address that cannot be reached");
-                }
+                throw new UsageException("the server named an address that is not valid");
             }
-            catch (UsageException ex)
+
+            ApiUrlPolicy.Enforce(response.ApiBaseUrl, development);
+            if (ApiUrlPolicy.MustNotBeUsed(response.ApiBaseUrl, development))
             {
-                address.Current = previous;
-                log?.Warning($"the pairing was refused: the address the server named is not acceptable ({ex.Message})");
-                return new PairOutcome(false, PairFailure.ServerAddressRefused, null);
+                throw new UsageException("the server named an address that cannot be reached");
             }
 
             address.Current = named;
+        }
+        catch (UsageException ex)
+        {
+            address.Current = previous;
+            log?.Warning($"the pairing was refused: the address the server named is not acceptable ({ex.Message})");
+            return new PairOutcome(false, PairFailure.ServerAddressRefused, null);
         }
 
         // The credential goes to the secret store and nowhere else; the answer names the machine, never the credential.
@@ -311,7 +314,7 @@ public sealed class ControlAdapter(
 public static class PairFailure
 {
     public const string ServerAddressRefused =
-        "The server named an address this connector will not use. Nothing was saved. Try again, and if it keeps happening tell whoever runs the server.";
+        "The server named an address this connector will not use. Nothing was saved and the code is used up: make a new code in the web app and try again. If it keeps happening, tell whoever runs the server.";
 
     public const string WrongOrExpiredCode =
         "That code did not work. It may have expired or been used already: make a new one in the web app.";

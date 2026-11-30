@@ -140,6 +140,8 @@ public sealed class ControlAdapterTests : IDisposable
     [Theory]
     [InlineData("http://api.example.com")]
     [InlineData("https://127.0.0.1:8000")]
+    [InlineData("")]
+    [InlineData("not a url")]
     [InlineData("not an address")]
     public async Task An_address_the_service_would_not_start_with_is_refused_before_anything_is_sent(string given)
     {
@@ -277,9 +279,9 @@ public sealed class ControlAdapterTests : IDisposable
     [Fact]
     public async Task Pair_without_an_address_and_with_a_real_default_pairs()
     {
-        _address.Current = new Uri("https://cvf-dev-api.bravecliff-377503ae.canadaeast.azurecontainerapps.io");
+        _address.Current = new Uri("https://api.real-host.test");
         _secrets.Credential = null;
-        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://cvf-dev-api.bravecliff-377503ae.canadaeast.azurecontainerapps.io");
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.real-host.test");
 
         var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
 

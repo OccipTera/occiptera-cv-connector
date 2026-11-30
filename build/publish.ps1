@@ -28,7 +28,8 @@ $apiUri = $null
 if (-not [Uri]::TryCreate($ApiUrl, [UriKind]::Absolute, [ref]$apiUri) -or $apiUri.Scheme -ne "https") {
     throw "-ApiUrl must be an https address; got '$ApiUrl'"
 }
-if ($apiUri.Host -match '(^|\.)example$' -or $apiUri.Host -in @("localhost", "127.0.0.1", "::1", "0.0.0.0")) {
+if ($ApiUrl -match '[;\s"]') { throw "-ApiUrl must not hold spaces, quotes or semicolons" }
+if ($apiUri.Host -match '(^|\.)example$' -or $apiUri.Host -in @("localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0")) {
     throw "-ApiUrl '$ApiUrl' is a placeholder or a local address; give the real API address of the environment"
 }
 $repo = Split-Path -Parent $PSScriptRoot
@@ -44,7 +45,7 @@ dotnet publish (Join-Path $repo "src/FoundryConnector.Cli") `
     -o $winX64
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the CLI failed" }
 
-# The check that matters: the address is in the program, and the placeholder is not.
+# The check that matters: the address given is the one written into the program (the placeholder constant is always present as a fallback).
 $exeBytes = [IO.File]::ReadAllBytes((Join-Path $winX64 "foundry-connector.exe"))
 $exeText = [Text.Encoding]::GetEncoding(28591).GetString($exeBytes)
 if (-not $exeText.Contains($ApiUrl)) { throw "the built foundry-connector.exe does not carry the API address $ApiUrl" }
