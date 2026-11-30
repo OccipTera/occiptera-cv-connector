@@ -750,7 +750,7 @@ public sealed class WorkLoop : IAsyncDisposable
         _pollSeconds = answer.PollSeconds > 0 ? answer.PollSeconds : _pollSeconds;
         _heartbeatSeconds = answer.HeartbeatSeconds > 0 ? answer.HeartbeatSeconds : _heartbeatSeconds;
         _expectedBundles = answer.Bundles;
-        Downloads?.Expect(answer.Bundles);
+        Downloads?.Expect(answer.Bundles ?? new Dictionary<string, string>());
         _serverKinds = answer.Kinds;
         _runInfo = RunInfoByAttempt(answer.Runs);
 
@@ -962,10 +962,10 @@ public sealed class WorkLoop : IAsyncDisposable
         public DateTimeOffset StartedAt { get; } = startedAt;
 
         /// <summary>The user asked for this run, and only this run, to stop.</summary>
-        public bool UserStopRequested { get; set; }
+        public volatile bool UserStopRequested;
 
         /// <summary>A stop is under way (the window shows "Stopping").</summary>
-        public bool Stopping { get; set; }
+        public volatile bool Stopping;
 
         /// <summary>Completes when the user forces the stop: the worker's tree is killed without waiting out the grace.</summary>
         public TaskCompletionSource ForceKill { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

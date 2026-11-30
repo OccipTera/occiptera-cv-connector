@@ -39,7 +39,10 @@ public sealed class ControlAdapter(
 
     private const int MaxWordLength = 64;
 
-    private const int MaxProblemLength = 160;
+    private const int EnvelopeBytes = 1024;
+
+    /// <summary>The longest names and words, tried in turn until the encoded status fits the pipe line.</summary>
+    private static readonly (int Names, int Words)[] Budgets = [(MaxNameLength, MaxWordLength), (40, 32), (20, 16), (8, 8), (2, 2)];
 
     public const string RuntimesNotAvailable = "Runtime downloads are not available in this version.";
 
@@ -59,15 +62,14 @@ public sealed class ControlAdapter(
         downloads?.RefreshIfStale();
         var runtimes = (downloads?.GetStatuses() ?? [])
             .Take(MaxRuntimes)
-            .Select(r => r with { Role = Cut(r.Role, MaxWordLength) ?? string.Empty, Version = Cut(r.Version, MaxWordLength) ?? string.Empty, Problem = Cut(r.Problem, MaxProblemLength) })
             .ToList();
         var credential = await secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
-        var paired =credential is not null && !credential.Value.IsEmpty;
+        var paired = credential is not null && !credential.Value.IsEmpty;
 
         // The loop's snapshot says NotPaired until its first tick; a paired machine that has not ticked yet is simply idle.
         var state = snapshot.State == LoopState.NotPaired && paired ? LoopState.Idle : snapshot.State;
 
-        return new StatusDto(
+        StatusDto Build(int names, int words) => new StatusDto(
             State: state switch
             {
                 LoopState.NotPaired => ConnectorState.NotPaired,
@@ -77,40 +79,54 @@ public sealed class ControlAdapter(
                 LoopState.Paused => ConnectorState.Paused,
                 _ => ConnectorState.NeedsAttention,
             },
-            MachineName: config.MachineName,
-            AccountName: paired ? config.MachineName : null,
+            MachineName: Cut(config.MachineName, names) ?? string.Empty,
+            AccountName: paired ? Cut(config.MachineName, names) : null,
             Paired: paired,
             Paused: config.IsPausedAt(now),
             PausedUntil: config.IsPausedAt(now) ? config.PausedUntil : null,
             Gpus: gpus.Take(MaxGpus)
                 .Select(g => new GpuStatus(
-                    Cut(g.Name, MaxNameLength) ?? string.Empty,
+                    Cut(g.Name, names) ?? string.Empty,
                     g.VramMb,
                     g.FreeVramMb,
-                    string.IsNullOrWhiteSpace(g.Driver) ? null : Cut(g.Driver, MaxWordLength),
+                    string.IsNullOrWhiteSpace(g.Driver) ? null : Cut(g.Driver, words),
                     g.Uuid,
                     !config.IsGpuDisabled(g.Uuid),
-                    Cut(runs.FirstOrDefault(r => r.GpuUuids.Any(u => string.Equals(u, g.Uuid, StringComparison.OrdinalIgnoreCase)))?.Kind, MaxWordLength)))
+                    Cut(runs.FirstOrDefault(r => r.GpuUuids.Any(u => string.Equals(u, g.Uuid, StringComparison.OrdinalIgnoreCase)))?.Kind, words)))
                 .ToList(),
             CurrentRun: runs.FirstOrDefault() is { } first
-                ? new CurrentRunStatus(Cut(first.JobName, MaxNameLength) ?? Cut(first.Kind, MaxWordLength) ?? string.Empty, Cut(first.Kind, MaxWordLength) ?? string.Empty, Percent(first.Percent) ?? 0)
+                ? new CurrentRunStatus(Cut(first.JobName, names) ?? Cut(first.Kind, words) ?? string.Empty, Cut(first.Kind, words) ?? string.Empty, Percent(first.Percent) ?? 0)
                 : null,
             Preparing: downloads?.GetActivePreparing(),
-            Attention: snapshot.LastError,
+            Attention: Cut(snapshot.LastError, names * 2),
             ConnectorVersion: version,
             WebUrl: config.WebUrl,
             Runs: runs.Select(r => new RunStatus(
                     r.AttemptId,
-                    Cut(r.Kind, MaxWordLength) ?? string.Empty,
-                    Cut(r.JobName, MaxNameLength),
+                    Cut(r.Kind, words) ?? string.Empty,
+                    Cut(r.JobName, names),
                     Percent(r.Percent),
-                    Cut(r.Stage, MaxWordLength),
+                    Cut(r.Stage, words),
                     r.CurrentFrame,
                     r.TotalFrames,
                     r.Stopping ? RunPhase.Stopping : r.Started ? RunPhase.Running : RunPhase.Preparing,
                     r.StartedAt))
                 .ToList(),
-            Runtimes: runtimes);
+            Runtimes: runtimes
+                .Select(r => r with { Role = Cut(r.Role, words) ?? string.Empty, Version = Cut(r.Version, words) ?? string.Empty, Problem = Cut(r.Problem, words * 2), WaitingJobKind = Cut(r.WaitingJobKind, words) })
+                .ToList());
+
+        // The answer must fit the pipe's line in encoded bytes, not characters (a name of non-ASCII letters is several bytes each, and more once escaped): when the worst case would not, every free text is cut shorter until it does.
+        foreach (var (names, words) in Budgets)
+        {
+            var status = Build(names, words);
+            if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(status, PipeJson.Options).Length <= PipeJson.MaxLineBytes - EnvelopeBytes)
+            {
+                return status;
+            }
+        }
+
+        return Build(0, 0);
     }
 
     private static string? Cut(string? text, int length) =>

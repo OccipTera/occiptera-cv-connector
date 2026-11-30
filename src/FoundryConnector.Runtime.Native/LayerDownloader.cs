@@ -169,7 +169,15 @@ public sealed class LayerDownloader
             if (File.Exists(partPath))
             {
                 TruncateTo(partPath, keep);
-                WriteCheckpoint(partPath, keep);
+                try
+                {
+                    WriteCheckpoint(partPath, keep);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The original failure is what the caller must see; with no checkpoint the next start deletes the part and begins again.
+                    DeleteCheckpoint(partPath);
+                }
             }
             else
             {

@@ -152,7 +152,7 @@ public sealed class ConnectorHost : IAsyncDisposable
         runtime.CleanUpAfterCrash();
 
         // The download manager: the window starts, pauses and stops downloads through it, and the loop fetches a job's runtime through it too.
-        var downloads = new RuntimeDownloads(runtime, clock, paths.Layers, roles: roles, log: log);
+        var downloads = new RuntimeDownloads(runtime, clock, paths.Layers, roles: roles, log: log, readyFile: Path.Combine(paths.Data, "ready-runtimes.json"));
         var power = new WindowsPowerRequest();
         var loop = new WorkLoop(api, probe, runtime, new AssignmentValidator(), power, configStore, secrets, version, log, clock)
         {

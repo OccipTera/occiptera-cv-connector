@@ -332,6 +332,7 @@ public sealed class RuntimeDownloadsTests : IDisposable
         await _downloads.DownloadAsync("tracking", CancellationToken.None);
         await started.Task;
         await _downloads.DownloadAsync("training", CancellationToken.None); // queued behind it, and it needs the same base layer
+        var (releaseTraining, _) = HoldFetch("training", Mb); // when the stop lets it start, it holds the base layer until the test ends
 
         await _downloads.StopAsync("tracking", CancellationToken.None);
 
@@ -340,7 +341,8 @@ public sealed class RuntimeDownloadsTests : IDisposable
         Assert.Equal(RuntimePhase.Missing, Status("tracking").Phase);
         Assert.Equal(0, Status("tracking").DoneBytes);
         // The queued role takes its turn.
-        await WaitUntilAsync(() => Status("training").Phase is RuntimePhase.Downloading or RuntimePhase.Ready);
+        await WaitUntilAsync(() => Status("training").Phase == RuntimePhase.Downloading);
+        releaseTraining.TrySetResult();
         release.TrySetResult();
     }
 
@@ -652,5 +654,126 @@ public sealed class RuntimeDownloadsTests : IDisposable
         var status = Status("tracking");
         Assert.NotEqual(RuntimePhase.Ready, status.Phase);
         Assert.Equal("The runtime did not pass its safety check. It was not used.", status.Problem);
+    }
+
+    [Fact]
+    public async Task A_newer_version_after_a_restart_is_an_update_of_a_runtime_that_was_here()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "fc-ready-" + Guid.NewGuid().ToString("N"), "ready-runtimes.json");
+        try
+        {
+            _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb, present: true);
+            _bundles.Presence[("tracking", "1.1.0")] = FakeBundles.Of("tracking", "1.1.0", "base", 3 * Gb, 150 * Mb, 10 * Mb);
+            using (var first = new RuntimeDownloads(_bundles, _clock, "layers", _ => _free, ["tracking"], _log, file))
+            {
+                first.Expect(new Dictionary<string, string> { ["tracking"] = "1.0.0" });
+                await first.WaitForChecksAsync();
+                Assert.Equal(RuntimePhase.Ready, first.GetStatuses().Single().Phase);
+            }
+
+            Assert.DoesNotContain("layers", await File.ReadAllTextAsync(file), StringComparison.Ordinal); // role and version only
+
+            using var second = new RuntimeDownloads(_bundles, _clock, "layers", _ => _free, ["tracking"], _log, file);
+            second.Expect(new Dictionary<string, string> { ["tracking"] = "1.1.0" });
+            await second.WaitForChecksAsync();
+            await WaitUntilAsync(() => second.GetStatuses().Single().Phase == RuntimePhase.Ready);
+
+            Assert.Equal([("tracking", "1.1.0")], _bundles.Fetches);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_role_never_ready_before_is_not_updated_after_a_restart_and_a_damaged_file_is_ignored()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "fc-ready-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "ready-runtimes.json");
+        await File.WriteAllTextAsync(file, "{ not json");
+        try
+        {
+            _bundles.Presence[("tracking", "1.1.0")] = FakeBundles.Of("tracking", "1.1.0", "base", 3 * Gb, 150 * Mb, 10 * Mb);
+            using var downloads = new RuntimeDownloads(_bundles, _clock, "layers", _ => _free, ["tracking"], _log, file);
+            downloads.Expect(new Dictionary<string, string> { ["tracking"] = "1.1.0" });
+            await downloads.WaitForChecksAsync();
+
+            Assert.Equal(RuntimePhase.Missing, downloads.GetStatuses().Single().Phase);
+            Assert.Empty(_bundles.Fetches);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Heartbeats_naming_the_same_versions_do_not_keep_the_runtimes_from_being_looked_at_again()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"));
+        var expected = new Dictionary<string, string> { ["tracking"] = "1.0.0" };
+        for (var minute = 0; minute < 6; minute++)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            _downloads.Expect(expected); // a heartbeat every minute
+            _downloads.RefreshIfStale();
+        }
+
+        await _downloads.WaitForChecksAsync();
+
+        Assert.Equal(2, _bundles.PresenceCalls.Count);
+    }
+
+    [Fact]
+    public async Task A_runtime_that_could_not_be_checked_is_checked_again_by_the_next_heartbeat()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        _bundles.PresenceError = new HttpRequestException("down");
+        await ExpectAsync(("tracking", "1.0.0"));
+        Assert.NotNull(Status("tracking").Problem);
+
+        _bundles.PresenceError = null;
+        await ExpectAsync(("tracking", "1.0.0"));
+
+        Assert.Null(Status("tracking").Problem);
+        Assert.Equal(3 * Gb + 110 * Mb, Status("tracking").MissingBytes);
+    }
+
+    [Fact]
+    public async Task A_job_that_joins_while_stop_is_under_way_is_stopped_too()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"));
+        var (_, started) = HoldFetch("tracking", 10 * Mb);
+        using var firstToken = new CancellationTokenSource();
+        using var lateToken = new CancellationTokenSource();
+        Task? late = null;
+        _downloads.StopRun = attemptId =>
+        {
+            _stopped.Add(attemptId);
+            if (attemptId == "01JFIRST")
+            {
+                // While the first run is being stopped, another job asks for the same runtime.
+                late = _downloads.EnsureForRunAsync("tracking", "1.0.0", "01JLATE", "tracking.run", lateToken.Token);
+                firstToken.Cancel();
+            }
+            else
+            {
+                lateToken.Cancel();
+            }
+
+            return true;
+        };
+        var first = _downloads.EnsureForRunAsync("tracking", "1.0.0", "01JFIRST", "tracking.run", firstToken.Token);
+        await started.Task;
+
+        await _downloads.StopAsync("tracking", CancellationToken.None);
+
+        Assert.Equal(["01JFIRST", "01JLATE"], _stopped);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => late!);
     }
 }

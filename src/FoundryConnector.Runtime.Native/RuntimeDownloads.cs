@@ -51,6 +51,8 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     private readonly List<Task> _checks = [];
     private long _sequence;
     private Entry? _active;
+    private readonly string? _readyFile;
+    private readonly Dictionary<string, string> _lastReady;
     private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
 
     /// <param name="bundles">The native runtime: manifests, layers and their parts.</param>
@@ -59,9 +61,10 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     /// <param name="freeSpace">Free bytes on the drive of a folder; <see cref="DriveInfo"/> when null.</param>
     /// <param name="roles">The roles this machine runs; a role the server names that is not among them is ignored. All roles when null.</param>
     /// <param name="log">The connector's log, for why a download failed (never a link or a key).</param>
+    /// <param name="readyFile">A small file that remembers, per role, the last version that became ready (role and version only), so a newer version after a restart is an update. None when null.</param>
     public RuntimeDownloads(
         IRuntimeBundles bundles, IClock clock, string layersRoot, Func<string, long>? freeSpace = null,
-        IEnumerable<string>? roles = null, ILog? log = null)
+        IEnumerable<string>? roles = null, ILog? log = null, string? readyFile = null)
     {
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(clock);
@@ -72,6 +75,8 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         _freeSpace = freeSpace ?? FreeBytesOnDriveOf;
         _roles = roles is null ? null : new HashSet<string>(roles, StringComparer.Ordinal);
         _log = log;
+        _readyFile = readyFile;
+        _lastReady = LoadReady(readyFile);
     }
 
     /// <summary>
@@ -113,7 +118,6 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         var toCheck = new List<Entry>();
         lock (_gate)
         {
-            _lastRefresh = Now;
             foreach (var (role, version) in bundles)
             {
                 if ((_roles is not null && !_roles.Contains(role)) || string.IsNullOrEmpty(version))
@@ -123,7 +127,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
 
                 if (!_entries.TryGetValue(role, out var entry))
                 {
-                    entry = new Entry(role, version);
+                    entry = NewEntry(role, version);
                     _entries[role] = entry;
                     toCheck.Add(entry);
                 }
@@ -138,6 +142,10 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
                         SwitchVersion(entry, version);
                         toCheck.Add(entry);
                     }
+                }
+                else if (!entry.Checked && entry.Checking == 0 && !IsBusy(entry) && entry.Phase != RuntimePhase.Paused)
+                {
+                    toCheck.Add(entry); // an earlier check could not reach the server: try again with this heartbeat
                 }
             }
         }
@@ -160,7 +168,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             }
 
             _lastRefresh = now;
-            toCheck.AddRange(_entries.Values.Where(e => !IsBusy(e) && e.Phase != RuntimePhase.Paused));
+            toCheck.AddRange(_entries.Values.Where(e => !IsBusy(e) && e.Phase != RuntimePhase.Paused && e.Checking == 0));
         }
 
         foreach (var entry in toCheck)
@@ -246,40 +254,47 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
 
     public async Task StopAsync(string role, CancellationToken cancellationToken)
     {
-        List<string> waiting;
-        lock (_gate)
-        {
-            var entry = Require(role);
-            if (entry.Phase == RuntimePhase.Ready)
-            {
-                throw new ControlRefusedException(AlreadyHere);
-            }
-
-            waiting = entry.Waiters.Keys.ToList();
-        }
-
-        // The runs waiting for this download end as the user's stop first, so what they see is a stop and not a failed download.
-        foreach (var attemptId in waiting)
-        {
-            StopRun?.Invoke(attemptId);
-        }
-
+        // The runs waiting for this download end as the user's stop first, so what they see is a stop and not a failed download. A job that joins
+        // while that goes on is stopped too: the download is cancelled only in a pass that finds no waiter that has not been stopped.
+        var stoppedRuns = new HashSet<string>(StringComparer.Ordinal);
         Entry target;
         Task? running = null;
-        lock (_gate)
+        var first = true;
+        while (true)
         {
-            target = Require(role);
-            target.Intent = Intent.Stop;
-            if (target.Phase == RuntimePhase.Downloading)
+            List<string> fresh;
+            lock (_gate)
             {
-                target.Cts?.Cancel();
-                running = target.Running;
+                target = Require(role);
+                if (first && target.Phase == RuntimePhase.Ready)
+                {
+                    throw new ControlRefusedException(AlreadyHere);
+                }
+
+                first = false;
+                fresh = target.Waiters.Keys.Where(stoppedRuns.Add).ToList();
+                if (fresh.Count == 0)
+                {
+                    target.Intent = Intent.Stop;
+                    if (target.Phase == RuntimePhase.Downloading)
+                    {
+                        target.Cts?.Cancel();
+                        running = target.Running;
+                    }
+                    else if (target.Phase != RuntimePhase.Ready)
+                    {
+                        target.Phase = RuntimePhase.Missing;
+                        target.Cycle?.TrySetCanceled(CancellationToken.None);
+                        target.Cycle = null;
+                    }
+
+                    break;
+                }
             }
-            else if (target.Phase != RuntimePhase.Ready)
+
+            foreach (var attemptId in fresh)
             {
-                target.Phase = RuntimePhase.Missing;
-                target.Cycle?.TrySetCanceled(CancellationToken.None);
-                target.Cycle = null;
+                StopRun?.Invoke(attemptId);
             }
         }
 
@@ -336,7 +351,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             {
                 if (!_entries.TryGetValue(role, out entry!))
                 {
-                    entry = new Entry(role, version);
+                    entry = NewEntry(role, version);
                     _entries[role] = entry;
                 }
                 else if (!string.Equals(entry.Version, version, StringComparison.Ordinal))
@@ -433,6 +448,64 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         }
 
         _shutdown.Dispose();
+    }
+
+    /// <summary>A new entry; when the machine last had this role ready at another version, the new one is an update of a runtime that was here.</summary>
+    private Entry NewEntry(string role, string version) =>
+        new(role, version) { HadOlder = _lastReady.TryGetValue(role, out var ready) && !string.Equals(ready, version, StringComparison.Ordinal) };
+
+    /// <summary>Records that a role is ready at its entry's version. Called with the gate held; a file that cannot be written costs only the update-after-restart.</summary>
+    private void RememberReady(Entry entry)
+    {
+        if (_readyFile is null || (_lastReady.TryGetValue(entry.Role, out var known) && string.Equals(known, entry.Version, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        _lastReady[entry.Role] = entry.Version;
+        try
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(_readyFile));
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            var temp = _readyFile + ".tmp";
+            File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(_lastReady));
+            File.Move(temp, _readyFile, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.Warning("the list of ready runtimes could not be saved; a newer version after a restart will wait for the person");
+        }
+    }
+
+    private static Dictionary<string, string> LoadReady(string? file)
+    {
+        var ready = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (file is null)
+        {
+            return ready;
+        }
+
+        try
+        {
+            var stored = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file));
+            foreach (var (role, version) in stored ?? [])
+            {
+                if (!string.IsNullOrEmpty(role) && !string.IsNullOrEmpty(version))
+                {
+                    ready[role] = version;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // Missing or damaged: nothing is remembered.
+        }
+
+        return ready;
     }
 
     private static Task JoinCycle(Entry entry, CancellationToken cancellationToken)
@@ -536,6 +609,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             if (finished)
             {
                 entry.Phase = RuntimePhase.Ready;
+                RememberReady(entry);
                 entry.Done = entry.Total;
                 entry.Problem = null;
                 entry.IsUpdate = false;
@@ -629,8 +703,30 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         }
     }
 
-    /// <summary>Looks at a runtime without downloading it: the manifest is verified once (from the server), the layers are looked for on disk.</summary>
+    /// <summary>Looks at a runtime without downloading it (see <see cref="CheckCoreAsync"/>); marks the entry as being checked and the time of the last check.</summary>
     private async Task CheckAsync(Entry entry, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            entry.Checking++;
+        }
+
+        try
+        {
+            await CheckCoreAsync(entry, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                entry.Checking--;
+                _lastRefresh = Now;
+            }
+        }
+    }
+
+    /// <summary>Looks at a runtime without downloading it: the manifest is verified once (from the server), the layers are looked for on disk.</summary>
+    private async Task CheckCoreAsync(Entry entry, CancellationToken cancellationToken)
     {
         string version;
         lock (_gate)
@@ -689,6 +785,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
                 }
 
                 entry.Phase = RuntimePhase.Ready;
+                RememberReady(entry);
                 entry.Problem = null;
                 entry.IsUpdate = false;
                 entry.HadOlder = false;
@@ -825,6 +922,8 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         public string? Problem { get; set; }
 
         public bool Checked { get; set; }
+
+        public int Checking { get; set; }
 
         public bool IsUpdate { get; set; }
 

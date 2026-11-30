@@ -321,4 +321,48 @@ public sealed class ControlAdapterRuntimeTests : IDisposable
         Assert.Empty((await control.GetStatusAsync(CancellationToken.None)).Runtimes!);
         Assert.Null((await control.GetStatusAsync(CancellationToken.None)).Preparing);
     }
+
+    [Fact]
+    public async Task The_worst_case_status_with_non_ascii_text_stays_under_the_pipe_line_in_encoded_bytes()
+    {
+        var wide = new string('日', 80); // three bytes each as UTF-8, six when escaped
+        _rawProbe.Gpus.Clear();
+        for (var i = 0; i < 20; i++)
+        {
+            _rawProbe.Gpus.Add(FakeGpuProbe.Gpu(i, $"GPU-5f1c2b3a-0000-4000-8000-{i:000000000000}", 24576, 20000) with { Name = wide, Driver = new string('é', 64) });
+        }
+
+        var roles = Enumerable.Range(1, 10).Select(i => $"role-{i:00}").ToArray();
+        _bundles.PresenceError = new FoundryConnector.Bundles.BundleInvalidException("bad");
+        var many = new RuntimeDownloads(_bundles, _clock, "layers", _ => 500 * Gb, roles, _log);
+        var control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_rawProbe, _api, _secrets, _configStore, "0.1.0", _ => Task.FromResult(1L), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", new ApiAddress(new Uri("https://api.example.com")), development: false, _log, _clock, many);
+        many.Expect(roles.ToDictionary(r => r, _ => "1.0.0"));
+        await many.WaitForChecksAsync();
+
+        var status = await control.GetStatusAsync(CancellationToken.None);
+
+        var line = System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(new PipeResponse(true, null, JsonSerializer.SerializeToElement(status, PipeJson.Options)), PipeJson.Options));
+        Assert.True(line < PipeJson.MaxLineBytes, $"the answer was {line} bytes");
+        Assert.Equal(ControlAdapter.MaxGpus, status.Gpus.Count);
+        Assert.Equal(ControlAdapter.MaxRuntimes, status.Runtimes!.Count);
+        Assert.All(status.Gpus, g => Assert.False(string.IsNullOrEmpty(g.Uuid)));
+        many.Dispose();
+    }
+
+    [Fact]
+    public async Task A_heartbeat_answer_without_bundles_does_not_stop_the_loop()
+    {
+        _api.HeartbeatAnswer = _ => new HeartbeatResponse("0.1.0", 25, 30, false, null, ["tracking.run"], null!);
+
+        var done = _loop.RunAsync(_cts.Token);
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 1);
+        _clock.Advance(TimeSpan.FromSeconds(31));
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 2);
+
+        Assert.Empty(_log.Fatals);
+        await FinishAsync(done);
+    }
 }
