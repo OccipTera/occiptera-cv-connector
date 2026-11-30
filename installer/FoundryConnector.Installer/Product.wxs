@@ -35,6 +35,10 @@
 
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- The app icon (the tray's own Assets/app.ico): Apps & features shows it for the product, and the Start-menu shortcut uses it. -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.AppIconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
     <Feature Id="Complete" Title="Foundry Connector" Level="1" Display="expand" ConfigurableDirectory="APPLICATION_FOLDER">
       <ComponentGroupRef Id="ConnectorFiles" />
     </Feature>
@@ -137,13 +141,16 @@
                        Value="&quot;[APPLICATION_FOLDER]FoundryConnector.Tray.exe&quot;" />
       </Component>
 
-      <!-- Per-user Start-menu entry: the shortcut is per-user data, so the component is per-user
+      <!-- Per-user Start-menu entry: it runs the tray with the open argument, which opens the main window (or brings it forward). The tray and the CLI
+           share one folder, because the tray's Detach looks for foundry-connector.exe next to itself. The shortcut is per-user data, so the component is per-user
            (HKCU key path) and only references the per-machine install folder. -->
       <Component Id="StartMenuEntry" Guid="{8C1D2E3F-4A5B-6C7D-8E9F-0A1B2C3D4E5F}" KeyPath="no">
         <Shortcut Id="StartMenuShortcut"
                   Directory="ProgramMenuFolder"
                   Name="Foundry Connector"
                   Target="[APPLICATION_FOLDER]FoundryConnector.Tray.exe"
+                  Arguments="--open"
+                  Icon="AppIcon.ico"
                   WorkingDirectory="APPLICATION_FOLDER" />
         <RegistryValue Id="StartMenuEntryKey"
                        Root="HKCU"
