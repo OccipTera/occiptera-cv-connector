@@ -40,7 +40,7 @@ public sealed class TrayApp : IDisposable
         _controller = controller;
         _theme = theme;
         _webUrl = webUrl;
-        OpenDownloads = ShowMainWindow;
+        OpenDownloads = () => Fire(ShowDownloadsAsync);
 
         _flyout.ActionChosen += OnActionChosen;
         _flyout.PauseChosen += choice => Fire(() => PauseAsync(choice));
@@ -61,12 +61,10 @@ public sealed class TrayApp : IDisposable
         Fire(RefreshAsync);
     }
 
-    /// <summary>
-    /// What "Downloads" in the flyout does. By default it opens the main window; the main window's content sets it to open its downloads popup.
-    /// </summary>
+    /// <summary>What "Downloads" in the flyout does: opens the main window with its downloads popup open. A host may replace it.</summary>
     public Action OpenDownloads { get; set; }
 
-    /// <summary>The main window, once it has been opened (the placeholder in this step).</summary>
+    /// <summary>The main window, once it has been opened.</summary>
     public MainWindow? MainWindow => _mainWindow;
 
     /// <summary>The flyout, for the host that wants to place it itself.</summary>
@@ -75,9 +73,17 @@ public sealed class TrayApp : IDisposable
     /// <summary>Opens the main window, or brings it forward if it is already open.</summary>
     public void ShowMainWindow()
     {
-        _mainWindow ??= new MainWindow(_theme);
-        _mainWindow.ShowOrActivate();
+        EnsureMainWindow().ShowOrActivate();
     }
+
+    /// <summary>Opens the main window with the downloads popup open under the Downloads button.</summary>
+    public Task ShowDownloadsAsync() => EnsureMainWindow().ShowDownloadsAsync();
+
+    private MainWindow EnsureMainWindow() =>
+        _mainWindow ??= new MainWindow(
+            _theme,
+            new MainWindowPresenter(_controller),
+            new MainWindowHost(ShowPairing, () => Fire(ShowChecksAsync), () => Fire(ShowLogsAsync)));
 
     /// <summary>Shows the flyout beside the icon now (the click's own path), after asking the service for fresh state.</summary>
     public async Task ShowFlyoutAsync()

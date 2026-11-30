@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using FoundryConnector.Ipc;
+using FoundryConnector.Presentation;
 using FoundryConnector.Tray.Controls;
 using FoundryConnector.Tray.Flyout;
 using FoundryConnector.Tray.Theming;
@@ -76,6 +77,68 @@ public sealed class WindowsSmokeTests
         Assert.Null(failure);
     }
 
+    private static void Pump(Task task)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        _ = task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        if (!task.IsCompleted)
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>The main window draws what the service says: the rows are made per GPU, job and runtime, the hero and the service-down view replace the cards.</summary>
+    private static void DrawEveryState(ThemeService theme, ThemePreference preference)
+    {
+        var client = new FakePipeClient();
+        var presenter = new MainWindowPresenter(new TrayController(client));
+        var host = new MainWindowHost(() => { }, () => { }, () => { });
+        var shown = new MainWindow(theme, presenter, host);
+        var run = new RunStatus("01JA", "tracking", "Hive entrance", 41, "tracking", 412, 1000, RunPhase.Running, DateTimeOffset.UtcNow);
+        var missing = new RuntimeStatus("training", "1.2.0", RuntimePhase.Missing, 0, 0, 500_000_000, 0, null, null);
+        var downloading = new RuntimeStatus("tracking", "1.4.0", RuntimePhase.Downloading, 1_000_000_000, 3_000_000_000, 2_000_000_000, 1_000_000, null, null);
+        var busy = client.Status with
+        {
+            State = ConnectorState.Busy,
+            Gpus =
+            [
+                new GpuStatus("GeForce RTX 3090", 24576, 10000, "581.15", "GPU-11111111-2222-3333-4444-555555555555", true, "tracking"),
+                new GpuStatus("GeForce RTX 3060", 12288, 11000, "581.15", "GPU-66666666-7777-8888-9999-000000000000", false),
+            ],
+            Runs = [run],
+            Runtimes = [downloading, missing],
+        };
+
+        client.Status = busy;
+        Pump(shown.RefreshAsync());
+        Assert.Equal(MainWindowMode.Cards, shown.View!.Mode);
+        Assert.Equal(2, ((System.Windows.Controls.Panel)shown.FindName("GpuRows")).Children.Count);
+        Assert.Single(((System.Windows.Controls.Panel)shown.FindName("JobRows")).Children);
+        Assert.Equal(2, ((System.Windows.Controls.Panel)shown.FindName("RuntimeRows")).Children.Count);
+        Assert.Equal(Visibility.Visible, ((UIElement)shown.FindName("CardsScroll")).Visibility);
+
+        // A second answer updates the rows in place: the same row objects, a job that ended gone.
+        var firstGpuRow = ((System.Windows.Controls.Panel)shown.FindName("GpuRows")).Children[0];
+        client.Status = busy with { Runs = [] };
+        Pump(shown.RefreshAsync());
+        Assert.Same(firstGpuRow, ((System.Windows.Controls.Panel)shown.FindName("GpuRows")).Children[0]);
+        Assert.Empty(((System.Windows.Controls.Panel)shown.FindName("JobRows")).Children);
+
+        client.Status = client.Status with { State = ConnectorState.NotPaired, Paired = false };
+        Pump(shown.RefreshAsync());
+        Assert.Equal(MainWindowMode.NotPaired, shown.View!.Mode);
+        Assert.Equal(Visibility.Visible, ((UIElement)shown.FindName("Hero")).Visibility);
+        Assert.Equal(Visibility.Collapsed, ((UIElement)shown.FindName("CardsScroll")).Visibility);
+
+        client.FailWith = new ServiceNotRunningException();
+        Pump(shown.RefreshAsync());
+        Assert.Equal(MainWindowMode.ServiceNotRunning, shown.View!.Mode);
+        Assert.False(((UIElement)shown.FindName("DownloadsButton")).IsEnabled, preference.ToString());
+        shown.CloseForExit();
+    }
+
     private static void Run()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -128,7 +191,7 @@ public sealed class WindowsSmokeTests
                 new PairingWindow(controller, theme, "https://app.example.test", () => { }),
                 new ChecksWindow(theme, checks, () => Task.FromResult(checks)),
                 new ConfirmWindow(theme, "Stop this job?", "It stops.", "Stop job", danger: true),
-                new MainWindow(theme),
+                new MainWindow(theme, new MainWindowPresenter(controller), new MainWindowHost(() => { }, () => { }, () => { })),
             ];
             foreach (var window in windows)
             {
@@ -137,6 +200,7 @@ public sealed class WindowsSmokeTests
                 Assert.True(content.DesiredSize.Width > 0, window.GetType().Name);
             }
 
+            DrawEveryState(theme, preference);
             foreach (var window in windows.OfType<MainWindow>())
             {
                 window.CloseForExit();

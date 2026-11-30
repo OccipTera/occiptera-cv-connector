@@ -1,16 +1,182 @@
 <Window x:Class="FoundryConnector.Tray.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FoundryConnector.Tray.Controls"
         Style="{StaticResource ThemedWindow}"
         Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
         Width="900" Height="640" MinWidth="640" MinHeight="480" WindowStartupLocation="CenterScreen"
         AutomationProperties.Name="Foundry Connector">
-  <!-- The place the main window's content goes (the next sub-task of #25): a themed window with the owner's icon and nothing else yet. -->
+  <Window.Resources>
+    <!-- The two halves of the split "Pause new work" button: flat, so the joined box around them draws the border and the corners. -->
+    <Style x:Key="SplitHalf" TargetType="Button">
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bd" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Background="Transparent" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Border x:Name="Ring" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" BorderThickness="2" BorderBrush="{DynamicResource Accent}"
+                      IsHitTestVisible="False" Visibility="Collapsed" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
   <Grid x:Name="ContentRoot">
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-      <Image Source="pack://application:,,,/FoundryConnector.Tray;component/Assets/app-icon.png" Width="64" Height="64" RenderOptions.BitmapScalingMode="HighQuality"
-             AutomationProperties.Name="Foundry Connector icon" />
-      <TextBlock Text="Foundry Connector" Style="{StaticResource Heading2}" HorizontalAlignment="Center" Margin="0,12,0,0" />
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- Header: the machine, its state in words and the account line, then the buttons. -->
+    <Grid Grid.Row="0" Margin="20,14,20,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="MachineText" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+          <Border x:Name="StatePill" Style="{StaticResource PillMuted}" Margin="10,0,0,0" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Glyph x:Name="PillIcon" Size="14" />
+              <TextBlock x:Name="PillText" Margin="6,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="PillSkeleton" Width="86" Height="24" CornerRadius="12" Margin="10,0,0,0" Background="{DynamicResource Sunken}" />
+        </StackPanel>
+        <TextBlock x:Name="AccountText" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}" Visibility="Collapsed" />
+        <Border x:Name="AccountSkeleton" Width="260" Height="12" CornerRadius="4" Margin="0,10,0,0" HorizontalAlignment="Left" Background="{DynamicResource Sunken}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="DownloadsButton" Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.Name="Downloads">
+          <StackPanel Orientation="Horizontal">
+            <ui:Glyph Kind="download" Size="14" VerticalAlignment="Center" />
+            <TextBlock Text="Downloads" Margin="6,0,0,0" VerticalAlignment="Center" />
+            <Border x:Name="Badge" Margin="8,0,0,0" MinWidth="18" Height="18" CornerRadius="9" Padding="5,0" Background="{DynamicResource Accent}" Visibility="Collapsed">
+              <TextBlock x:Name="BadgeText" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource OnAccent}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Border>
+          </StackPanel>
+        </Button>
+
+        <Border x:Name="PauseHost" Height="30" CornerRadius="6" BorderThickness="1" Margin="0,0,8,0" Visibility="Collapsed"
+                Background="{DynamicResource SurfaceRaised}" BorderBrush="{DynamicResource BorderStrong}">
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="PauseButton" Style="{StaticResource SplitHalf}" Tag="5,0,0,5" AutomationProperties.Name="Pause new work">
+              <StackPanel Orientation="Horizontal">
+                <ui:Glyph Kind="pause" Size="14" VerticalAlignment="Center" />
+                <TextBlock Text="Pause new work" Margin="6,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="1" Background="{DynamicResource BorderStrong}" />
+            <Button x:Name="PauseChevron" Style="{StaticResource SplitHalf}" Tag="0,5,5,0" Width="28" Padding="0" AutomationProperties.Name="Pause options">
+              <ui:Glyph Kind="cdown" Size="14" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <Button x:Name="ResumeButton" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.Name="Resume">
+          <StackPanel Orientation="Horizontal">
+            <ui:Glyph Kind="play" Size="14" VerticalAlignment="Center" />
+            <TextBlock Text="Resume" Margin="6,0,0,0" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="MoreButton" Style="{StaticResource IconButton}" AutomationProperties.Name="More">
+          <ui:Glyph Kind="ellipsis" />
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- The notice band and the small inline message: built from the view in code. -->
+    <StackPanel x:Name="Bands" Grid.Row="1" Margin="20,0,20,0" AutomationProperties.LiveSetting="Polite" />
+
+    <!-- The three cards, or the pairing hero, or the skeleton before the first answer. -->
+    <ScrollViewer x:Name="CardsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
+      <StackPanel x:Name="CardsPanel" Margin="20,0,20,16">
+        <Border x:Name="ResourcesCard" Style="{StaticResource Card}">
+          <StackPanel>
+            <Grid Margin="16,9">
+              <StackPanel Orientation="Horizontal">
+                <ui:Glyph Kind="cpu" Foreground="{DynamicResource TextMuted}" />
+                <TextBlock Text="Resources" Margin="8,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock x:Name="GpuHint" HorizontalAlignment="Right" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}" />
+            </Grid>
+            <StackPanel x:Name="GpuRows" />
+            <Border x:Name="AllOffLine" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Border}" Background="{DynamicResource WarningSoft}"
+                    CornerRadius="0,0,8,8" Padding="16,8" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
+              <StackPanel Orientation="Horizontal">
+                <ui:Glyph Kind="talert" Foreground="{DynamicResource Warning}" />
+                <TextBlock x:Name="AllOffText" Margin="8,0,0,0" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Warning}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="JobsCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="16,9">
+              <ui:Glyph Kind="activity" Foreground="{DynamicResource TextMuted}" />
+              <TextBlock Text="Jobs on this computer" Margin="8,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel x:Name="JobRows" />
+            <Border x:Name="JobsEmpty" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Border}" Padding="16">
+              <TextBlock x:Name="JobsEmptyText" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" />
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="RuntimesCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="16,9">
+              <ui:Glyph Kind="download" Foreground="{DynamicResource TextMuted}" />
+              <TextBlock Text="Runtimes" Margin="8,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel x:Name="RuntimeRows" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel x:Name="Hero" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="120,0,120,40" Visibility="Collapsed">
+      <Image Source="pack://application:,,,/FoundryConnector.Tray;component/Assets/app-icon.png" Width="88" Height="88" RenderOptions.BitmapScalingMode="HighQuality"
+             AutomationProperties.Name="Foundry Connector icon" HorizontalAlignment="Center" />
+      <TextBlock Text="Pair this computer" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,6" />
+      <TextBlock Text="Pair this computer with your Foundry account to run jobs on its GPU." Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="440" Margin="0,0,0,16" />
+      <Border x:Name="HeroGpu" HorizontalAlignment="Center" CornerRadius="6" Padding="14,9" Background="{DynamicResource AccentSoft}" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal">
+          <ui:Glyph Kind="cpu" Foreground="{DynamicResource AccentText}" />
+          <TextBlock x:Name="HeroGpuText" Margin="10,0,0,0" FontSize="13" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
+        <Button x:Name="PairButton" Content="Pair" Style="{StaticResource PrimaryButton}" Height="38" Padding="22,0" FontSize="14" AutomationProperties.Name="Pair this computer" />
+        <Button x:Name="HeroChecksButton" Content="Run checks" Style="{StaticResource LinkButton}" Margin="20,0,0,0" VerticalAlignment="Center" />
+      </StackPanel>
     </StackPanel>
+
+    <StackPanel x:Name="Skeleton" Grid.Row="2" Margin="20,0,20,16" AutomationProperties.Name="Loading" />
+
+    <!-- The window dims behind the downloads popup (the header stays clear). -->
+    <Border x:Name="Scrim" Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource Scrim}" Visibility="Collapsed" IsHitTestVisible="False" />
   </Grid>
 </Window>
