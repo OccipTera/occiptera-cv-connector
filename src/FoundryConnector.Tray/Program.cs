@@ -14,17 +14,32 @@ internal static class Program
     /// <summary>Open the main window as soon as the tray is up (the Start menu entry and the installer's "Open Foundry Connector").</summary>
     public const string OpenArgument = "--open";
 
+    /// <summary>Open the pairing dialog when this computer is not paired, the main window when it is (the setup program's "Pair this computer").</summary>
+    public const string PairArgument = "--pair";
+
     [STAThread]
     private static void Main(string[] args)
     {
         // One tray per signed-in user. A second start (the Start menu entry while the tray is already up, the installer's "Open Foundry Connector")
         // adds no second icon: it tells the first to bring its window forward, and leaves.
+        var pair = HasArgument(args, PairArgument);
         using var singleInstance = new SingleInstance();
         if (!singleInstance.TryBecomeFirst())
         {
-            singleInstance.SignalFirst();
+            if (pair)
+            {
+                singleInstance.SignalPair();
+            }
+            else
+            {
+                singleInstance.SignalFirst();
+            }
+
             return;
         }
+
+        // Restart Manager closes the tray when an upgrade needs its files; registered, it starts again by itself when the upgrade is done.
+        _ = RestartRegistration.Register();
 
         // No App.xaml: the application object is made here, and the theme service loads the resource dictionaries into it.
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -34,13 +49,21 @@ internal static class Program
         HookUnhandledExceptions(application, theme);
 
         singleInstance.WaitForSignals(() => application.Dispatcher.BeginInvoke(tray.ShowMainWindow));
-        if (args.Any(a => string.Equals(a, OpenArgument, StringComparison.OrdinalIgnoreCase)))
+        singleInstance.WaitForPairSignals(() => application.Dispatcher.BeginInvoke(tray.ShowPairingOrMainWindow));
+        if (pair)
+        {
+            application.Dispatcher.BeginInvoke(tray.ShowPairingOrMainWindow);
+        }
+        else if (HasArgument(args, OpenArgument))
         {
             application.Dispatcher.BeginInvoke(tray.ShowMainWindow);
         }
 
         application.Run();
     }
+
+    internal static bool HasArgument(IEnumerable<string> args, string argument) =>
+        args.Any(a => string.Equals(a, argument, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Nothing ends the tray without a trace: an exception on the UI thread is logged and shown, and the tray stays up; one on any other thread, or in a
