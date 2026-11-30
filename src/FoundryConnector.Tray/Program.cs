@@ -49,10 +49,20 @@ internal static class Program
     private static void HookUnhandledExceptions(Application application, ThemeService theme)
     {
         var log = TrayLog.Default;
+        var showing = false;
         application.DispatcherUnhandledException += (_, e) =>
         {
             log.Write("Unhandled exception on the UI thread", e.Exception);
             e.Handled = true;
+
+            // Every occurrence is logged, but only one error window is open at a time: a failure inside that window, or a timer that keeps failing,
+            // must not stack up dialogs.
+            if (showing)
+            {
+                return;
+            }
+
+            showing = true;
             try
             {
                 ConfirmWindow.Inform(theme, null, TrayStatusViewModel.AppTitle, ErrorMessage(log));
@@ -60,6 +70,10 @@ internal static class Program
             catch (Exception ex)
             {
                 log.Write("Could not show the error window", ex);
+            }
+            finally
+            {
+                showing = false;
             }
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
