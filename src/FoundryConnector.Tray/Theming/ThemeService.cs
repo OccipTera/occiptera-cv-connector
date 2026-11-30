@@ -162,6 +162,8 @@ public sealed class ThemeService : IDisposable
     private readonly IThemeStore _store;
     private readonly ISystemThemeSource _system;
     private readonly Action<AppTheme> _apply;
+    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
+    private readonly int _threadId = Environment.CurrentManagedThreadId;
     private ThemePreference _preference;
 
     public ThemeService(IThemeStore store, ISystemThemeSource system, Action<AppTheme> apply)
@@ -228,6 +230,13 @@ public sealed class ThemeService : IDisposable
 
     private void OnSystemChanged(object? sender, EventArgs e)
     {
+        // The system's notice can arrive on another thread; the theme is applied to windows, so it is applied on the thread that made the service.
+        if (_context is not null && Environment.CurrentManagedThreadId != _threadId)
+        {
+            _context.Post(_ => OnSystemChanged(sender, e), null);
+            return;
+        }
+
         if (_preference == ThemePreference.System)
         {
             Reevaluate();

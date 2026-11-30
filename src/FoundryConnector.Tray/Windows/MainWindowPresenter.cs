@@ -34,7 +34,8 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
     {
         try
         {
-            var status = await controller.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+            // No ConfigureAwait(false): the state below is read by the window's thread and must be written on it.
+            var status = await controller.GetStatusAsync(cancellationToken);
             LastStatus = status;
             _machineName = status.MachineName;
             Downloads.Observe(status);

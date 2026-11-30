@@ -46,6 +46,9 @@ public partial class MainWindow : Window
     private bool _refreshing;
     private bool _closing;
     private bool _firstViewShown;
+    private bool _busy;
+    private string? _pillKey;
+    private string? _bandsKey;
 
     public MainWindow(ThemeService theme, MainWindowPresenter presenter, MainWindowHost host)
     {
@@ -134,6 +137,7 @@ public partial class MainWindow : Window
     {
         _closing = true;
         _timer.Stop();
+        _problemTimer.Stop();
         Close();
     }
 
@@ -192,13 +196,18 @@ public partial class MainWindow : Window
         PillText.Text = view.Header.StateWord;
         StatePill.Style = (Style)FindResource(PillStyle(view.Header.IconKey));
         PillIcon.Kind = PillGlyph(view.Header.IconKey);
-        if (view.Header.IconKey == "preparing")
+        if (view.Header.IconKey != _pillKey)
         {
-            Ui.Spin(PillIcon);
-        }
-        else
-        {
-            PillIcon.RenderTransform = Transform.Identity;
+            // The spinner starts once, on entering Preparing: restarting it every tick would make it jump.
+            _pillKey = view.Header.IconKey;
+            if (_pillKey == "preparing")
+            {
+                Ui.Spin(PillIcon);
+            }
+            else
+            {
+                PillIcon.RenderTransform = Transform.Identity;
+            }
         }
 
         AutomationProperties.SetName(StatePill, $"State: {view.Header.StateWord}");
@@ -225,6 +234,7 @@ public partial class MainWindow : Window
         {
             _firstViewShown = true;
             Skeleton.Visibility = Visibility.Collapsed;
+            Skeleton.Children.Clear();
         }
 
         Hero.Visibility = hero ? Visibility.Visible : Visibility.Collapsed;
@@ -334,15 +344,49 @@ public partial class MainWindow : Window
 
     // ----- the notice band and the inline message -----
 
+    /// <summary>The problem line now shown, or null (for tests).</summary>
+    public string? Problem => _problem;
+
+    /// <summary>The buttons of the notice band and the inline message now drawn, for tests.</summary>
+    public IReadOnlyList<Button> BandButtons => Bands.Children.OfType<Border>().SelectMany(b => FindButtons(b)).ToList();
+
+    private static IEnumerable<Button> FindButtons(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button button)
+            {
+                yield return button;
+            }
+
+            foreach (var inner in FindButtons(child))
+            {
+                yield return inner;
+            }
+        }
+    }
+
     private void RenderBands()
     {
-        Bands.Children.Clear();
         if (_view is null)
+        {
+            Bands.Children.Clear();
+            _bandsKey = null;
+            return;
+        }
+
+        // Redrawn only when what it says changes: a band rebuilt every second would take a button from under the pointer and the keyboard focus.
+        var notice = _presenter.VisibleNotice(_view);
+        var key = $"{notice?.Kind}|{notice?.Text}|{notice?.PrimaryAction}|{_problem}";
+        if (key == _bandsKey)
         {
             return;
         }
 
-        if (_presenter.VisibleNotice(_view) is { } notice)
+        _bandsKey = key;
+        Bands.Children.Clear();
+        if (notice is not null)
         {
             Bands.Children.Add(BuildNotice(notice));
         }
@@ -511,38 +555,89 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task StartServiceAsync()
+    /// <summary>"Start it": asks Windows for an administrator and starts the service. Public so the flow can be tested through the host's seam.</summary>
+    public async Task StartServiceAsync()
     {
-        ClearProblem();
-        var run = _host.RunElevated ?? (start => SafeLaunch.RunElevatedAsync(start));
-        var result = await run(SafeLaunch.StartServiceStart(Environment.SystemDirectory));
-        if (MainWindowPresenter.Describe(result, "Starting the service") is { } problem)
+        if (_busy)
         {
-            ShowProblem(problem);
             return;
         }
 
-        // The service needs a moment to open its pipe; the next ticks pick it up, and one is asked for now.
-        await Task.Delay(TimeSpan.FromMilliseconds(800));
-        await RefreshAsync();
+        SetBusy(true);
+        try
+        {
+            ClearProblem();
+            var result = await RunElevated(SafeLaunch.StartServiceStart(Environment.SystemDirectory));
+            if (MainWindowPresenter.Describe(result, "Starting the service") is { } problem)
+            {
+                ShowProblem(problem);
+                return;
+            }
+
+            // The service needs a moment to open its pipe; the next ticks pick it up, and one is asked for now.
+            await Task.Delay(TimeSpan.FromMilliseconds(800));
+            await RefreshAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowProblem(MainWindowPresenter.Describe(new ElevatedResult(ElevatedOutcome.Failed, -1), "Starting the service")!);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private async Task DetachAsync()
     {
-        if (!ConfirmWindow.Ask(Theme, this, ConfirmTexts.Detach()))
+        if (!_busy && ConfirmWindow.Ask(Theme, this, ConfirmTexts.Detach()))
+        {
+            await RunDetachAsync();
+        }
+    }
+
+    /// <summary>Detach after the person confirmed: the administrator prompt, then the window shows what the service now says.</summary>
+    public async Task RunDetachAsync()
+    {
+        if (_busy)
         {
             return;
         }
 
-        ClearProblem();
-        var run = _host.RunElevated ?? (start => SafeLaunch.RunElevatedAsync(start));
-        var result = await run(SafeLaunch.DetachStart(AppContext.BaseDirectory));
-        if (MainWindowPresenter.Describe(result, "Detaching") is { } problem)
+        SetBusy(true);
+        try
         {
-            ShowProblem(problem);
+            ClearProblem();
+            var result = await RunElevated(SafeLaunch.DetachStart(AppContext.BaseDirectory));
+            if (MainWindowPresenter.Describe(result, "Detaching") is { } problem)
+            {
+                ShowProblem(problem);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowProblem(MainWindowPresenter.Describe(new ElevatedResult(ElevatedOutcome.Failed, -1), "Detaching")!);
+        }
+        finally
+        {
+            SetBusy(false);
         }
 
         await RefreshAsync();
+    }
+
+    private Task<ElevatedResult> RunElevated(ElevatedStart start) =>
+        (_host.RunElevated ?? (s => SafeLaunch.RunElevatedAsync(s)))(start);
+
+    /// <summary>While an administrator prompt is pending the notice buttons and Detach are off, so it cannot be started twice.</summary>
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        Bands.IsEnabled = !busy;
+        if (_detachItem is not null)
+        {
+            _detachItem.IsEnabled = !busy && _presenter.LastStatus is { Paired: true };
+        }
     }
 
     // ----- menus, popups, events -----
@@ -645,7 +740,7 @@ public partial class MainWindow : Window
 
         SyncThemeSegments();
         _openFoundryItem!.IsEnabled = SafeLaunch.IsHttpsAddress(_presenter.WebUrl);
-        _detachItem!.IsEnabled = _presenter.LastStatus is { Paired: true };
+        _detachItem!.IsEnabled = !_busy && _presenter.LastStatus is { Paired: true };
         SetPressed(MoreButton, true);
         _more.Open(MoreButton, alignRight: true);
     }

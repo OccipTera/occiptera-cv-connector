@@ -287,6 +287,7 @@ internal sealed class DownloadsPopup
         card.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 8, Direction = 270, Opacity = 0.25, Color = (Color)Application.Current.FindResource("ShadowColor") };
         stack.Children.Add(card);
         _popup.Child = stack;
+        System.Windows.Input.KeyboardNavigation.SetTabNavigation(stack, System.Windows.Input.KeyboardNavigationMode.Cycle);
 
         _popup.Closed += (_, _) =>
         {
@@ -323,6 +324,30 @@ internal sealed class DownloadsPopup
         Canvas.SetLeft(_caret, Math.Clamp(buttonLeft + (target.ActualWidth / 2) - left - 6, 12, CardWidth - 24));
         Canvas.SetLeft(_caretCover, Canvas.GetLeft(_caret) + 1);
         _popup.IsOpen = true;
+        // Opened with the keyboard, the first enabled button takes the focus; Tab stays inside the popup until Esc closes it.
+        if (System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice)
+        {
+            _popup.Dispatcher.BeginInvoke(
+                () => _rows.Children.OfType<DownloadRowView>().SelectMany(r => FindEnabledButtons(r)).FirstOrDefault()?.Focus(),
+                System.Windows.Threading.DispatcherPriority.Input);
+        }
+    }
+
+    private static IEnumerable<Button> FindEnabledButtons(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button { IsEnabled: true, IsVisible: true, Focusable: true } button)
+            {
+                yield return button;
+            }
+
+            foreach (var inner in FindEnabledButtons(child))
+            {
+                yield return inner;
+            }
+        }
     }
 
     public void Close() => _popup.IsOpen = false;

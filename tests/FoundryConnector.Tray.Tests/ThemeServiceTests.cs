@@ -49,6 +49,51 @@ public sealed class ThemeServiceTests : IDisposable
         }
     }
 
+    private sealed class QueueContext : SynchronizationContext
+    {
+        public Queue<(SendOrPostCallback Callback, object? State)> Work { get; } = new();
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (Work)
+            {
+                Work.Enqueue((d, state));
+            }
+        }
+    }
+
+    [Fact]
+    public void A_system_notice_from_another_thread_is_applied_on_the_creating_thread()
+    {
+        var context = new QueueContext();
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            var system = new FakeSystem(light: true);
+            var applied = new List<(AppTheme Theme, int Thread)>();
+            using var service = new ThemeService(new MemoryStore(ThemePreference.System), system, t => applied.Add((t, Environment.CurrentManagedThreadId)));
+            applied.Clear();
+
+            system.Light = false;
+            var worker = new Thread(system.Raise);
+            worker.Start();
+            worker.Join();
+
+            Assert.Empty(applied);
+            Assert.Single(context.Work);
+            var (callback, state) = context.Work.Dequeue();
+            callback(state);
+            var change = Assert.Single(applied);
+            Assert.Equal(AppTheme.Dark, change.Theme);
+            Assert.Equal(Environment.CurrentManagedThreadId, change.Thread);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
     [Theory]
     [InlineData(ThemePreference.System, true, AppTheme.Light)]
     [InlineData(ThemePreference.System, false, AppTheme.Dark)]

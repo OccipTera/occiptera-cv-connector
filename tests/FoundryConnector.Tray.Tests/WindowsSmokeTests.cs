@@ -139,6 +139,59 @@ public sealed class WindowsSmokeTests
         shown.CloseForExit();
     }
 
+    /// <summary>The notice band keeps its buttons across refreshes, and Start it and Detach report a cancelled or failed prompt in words.</summary>
+    private static void NoticeAndElevatedFlows(ThemeService theme)
+    {
+        var client = new FakePipeClient();
+        client.Status = client.Status with { Runtimes = [new RuntimeStatus("training", "1.2.0", RuntimePhase.Missing, 0, 0, 500_000_000, 0, null, null)] };
+        var next = new ElevatedResult(ElevatedOutcome.Cancelled);
+        Exception? throwing = null;
+        var starts = new List<ElevatedStart>();
+        var host = new MainWindowHost(() => { }, () => { }, () => { }, start =>
+        {
+            starts.Add(start);
+            return throwing is null ? Task.FromResult(next) : Task.FromException<ElevatedResult>(throwing);
+        });
+        var window = new MainWindow(theme, new MainWindowPresenter(new TrayController(client)), host);
+
+        Pump(window.RefreshAsync());
+        var buttons = window.BandButtons.ToList();
+        Assert.Equal(["Download now", "Later"], buttons.Select(b => System.Windows.Automation.AutomationProperties.GetName(b)).ToArray());
+        Pump(window.RefreshAsync());
+        Pump(window.RefreshAsync());
+        Assert.True(buttons.SequenceEqual(window.BandButtons), "the notice buttons must survive a refresh");
+
+        Pump(window.RunDetachAsync());
+        Assert.Equal("Detaching was cancelled. Nothing changed.", window.Problem);
+        Assert.Equal("unpair", starts[^1].Arguments);
+        Assert.EndsWith("foundry-connector.exe", starts[^1].FileName, StringComparison.Ordinal);
+
+        next = new ElevatedResult(ElevatedOutcome.Failed, 5);
+        Pump(window.RunDetachAsync());
+        Assert.Contains("did not finish (code 5)", window.Problem, StringComparison.Ordinal);
+
+        throwing = new InvalidOperationException("boom");
+        Pump(window.RunDetachAsync());
+        Assert.Contains("did not finish", window.Problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("boom", window.Problem, StringComparison.Ordinal);
+
+        throwing = null;
+        next = new ElevatedResult(ElevatedOutcome.Done);
+        Pump(window.RunDetachAsync());
+        Assert.Null(window.Problem);
+
+        client.FailWith = new ServiceNotRunningException();
+        Pump(window.RefreshAsync());
+        next = new ElevatedResult(ElevatedOutcome.Cancelled);
+        Pump(window.StartServiceAsync());
+        Assert.Equal("Starting the service was cancelled. Nothing changed.", window.Problem);
+        Assert.Equal("start FoundryConnector", starts[^1].Arguments);
+        next = new ElevatedResult(ElevatedOutcome.Failed, 5);
+        Pump(window.StartServiceAsync());
+        Assert.Contains("Starting the service did not finish (code 5)", window.Problem, StringComparison.Ordinal);
+        window.CloseForExit();
+    }
+
     private static void Run()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -201,6 +254,7 @@ public sealed class WindowsSmokeTests
             }
 
             DrawEveryState(theme, preference);
+            NoticeAndElevatedFlows(theme);
             foreach (var window in windows.OfType<MainWindow>())
             {
                 window.CloseForExit();
