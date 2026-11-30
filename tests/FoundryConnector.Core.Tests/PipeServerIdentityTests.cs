@@ -56,6 +56,18 @@ public sealed class PipeServerIdentityTests
 
         public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken) => Task.FromResult(false);
 
+        public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Task.CompletedTask;
+
         public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) =>
             Task.FromResult(new PairOutcome(true, null, machineName));
 

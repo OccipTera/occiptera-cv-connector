@@ -21,8 +21,26 @@ public enum LoopState
 /// <summary>The run the loop is working on right now, if any.</summary>
 public sealed record CurrentRun(string JobId, string AttemptId, string Kind);
 
+/// <summary>
+/// One run the loop holds, for the window: the name and progress are what the server last said in a heartbeat answer (absent for an API that does not say).
+/// <see cref="Started"/> is false while the runtime is still being fetched; <see cref="GpuUuids"/> are the GPUs it holds. Never a token, a key or a path.
+/// </summary>
+public sealed record RunSnapshot(
+    string AttemptId,
+    string JobId,
+    string Kind,
+    string? JobName,
+    double? Percent,
+    string? Stage,
+    int? CurrentFrame,
+    int? TotalFrames,
+    bool Started,
+    bool Stopping,
+    DateTimeOffset StartedAt,
+    IReadOnlyList<string> GpuUuids);
+
 /// <summary>A point-in-time view of the loop for the tray and <c>status</c>: never a credential, token or bundle key.</summary>
-public sealed record LoopSnapshot(LoopState State, CurrentRun? CurrentRun, string? LastError);
+public sealed record LoopSnapshot(LoopState State, CurrentRun? CurrentRun, string? LastError, IReadOnlyList<RunSnapshot>? Runs = null);
 
 /// <summary>
 /// The work loop (04 section 3), fully driven by the injected clock and cancellation: heartbeat, offer, long poll, validation,
@@ -47,6 +65,9 @@ public sealed class WorkLoop : IAsyncDisposable
     /// heartbeats and state changes; the long poll itself is where the waiting happens.
     /// </summary>
     public const int IdleTickSeconds = 2;
+
+    /// <summary>While any run is active the heartbeat is at least this often (design 25 section 6), so the window's progress is at most this old.</summary>
+    public const int ActiveHeartbeatSeconds = 10;
 
     private readonly IConnectorApi _api;
     private readonly IGpuProbe _probe;
@@ -76,8 +97,8 @@ public sealed class WorkLoop : IAsyncDisposable
     private string? _lastError;
     private bool _updateRequired;
     private bool _stopRequested;
-    private bool _userStopRequested;
     private bool _disposed;
+    private volatile IReadOnlyDictionary<string, RunInfo> _runInfo = new Dictionary<string, RunInfo>();
 
     public WorkLoop(
         IConnectorApi api,
@@ -115,27 +136,79 @@ public sealed class WorkLoop : IAsyncDisposable
     /// <summary>Development mode (<c>run --dev</c>): the validator then also accepts a local, non-TLS API address. Never set in a release start.</summary>
     public bool Development { get; set; }
 
+    /// <summary>
+    /// The download manager. When set, an assignment's runtime is fetched through it (so the window shows the download and a download the user paused
+    /// is resumed), the heartbeat's expected versions are handed to it, and the heartbeat's <c>preparing</c> carries its real megabytes. Without it the
+    /// runtime is fetched directly, as before.
+    /// </summary>
+    public IRuntimeDownloads? Downloads { get; set; }
+
     public LoopSnapshot Snapshot
     {
         get
         {
-            var run = _runs.Values.FirstOrDefault();
+            var info = _runInfo;
+            var runs = _runs.Values
+                .OrderBy(r => r.StartedAt)
+                .Select(r =>
+                {
+                    info.TryGetValue(r.Assignment.AttemptId, out var named);
+                    return new RunSnapshot(
+                        r.Assignment.AttemptId, r.Assignment.JobId, r.Assignment.Kind, named?.JobName, named?.Percent, named?.Stage,
+                        named?.CurrentFrame, named?.TotalFrames, r.Process is not null, r.Stopping, r.StartedAt, r.Assignment.GpuUuids);
+                })
+                .ToList();
+            var first = runs.FirstOrDefault();
             return new LoopSnapshot(
                 _state,
-                run is null ? null : new CurrentRun(run.Assignment.JobId, run.Assignment.AttemptId, run.Assignment.Kind),
-                _lastError);
+                first is null ? null : new CurrentRun(first.JobId, first.AttemptId, first.Kind),
+                _lastError,
+                runs);
         }
     }
 
-    /// <summary>The tray's "Stop the current run": the worker is asked to cancel and the run ends as <c>user_stopped</c>.</summary>
+    /// <summary>The tray's "Stop the current run": every run held is asked to cancel and ends as <c>user_stopped</c>.</summary>
     public void StopCurrentRun()
     {
-        _userStopRequested = true;
-        foreach (var run in _runs.Values)
+        foreach (var attemptId in _runs.Keys)
+        {
+            StopRun(attemptId, force: false);
+        }
+    }
+
+    /// <summary>
+    /// Stops one run as the user's stop: the server is told <c>user_stopped</c> first, the worker is asked to cancel and given its cancel grace; with
+    /// <paramref name="force"/> its whole process tree is killed at once (after the report), and a run still fetching its runtime is settled as
+    /// a preparing stop. False when the loop holds no such run.
+    /// </summary>
+    public bool StopRun(string attemptId, bool force)
+    {
+        if (!_runs.TryGetValue(attemptId, out var run))
+        {
+            return false;
+        }
+
+        run.UserStopRequested = true;
+        run.Stopping = true;
+        if (force)
+        {
+            run.ForceKill.TrySetResult();
+        }
+
+        try
         {
             run.CancelSource.Cancel();
         }
+        catch (ObjectDisposedException)
+        {
+            return false; // the run was settled between the lookup and the cancel
+        }
+
+        return true;
     }
+
+    /// <summary>The heartbeat interval now: the server's, but at most <see cref="ActiveHeartbeatSeconds"/> while a run is active.</summary>
+    private int EffectiveHeartbeatSeconds => _runs.IsEmpty ? _heartbeatSeconds : Math.Min(_heartbeatSeconds, ActiveHeartbeatSeconds);
 
     /// <summary>
     /// The loop (04 section 3). Returns when <paramref name="cancellationToken"/> is cancelled (the connector is shutting down) or
@@ -229,15 +302,29 @@ public sealed class WorkLoop : IAsyncDisposable
             // The server asked for an update: stop taking work, but keep heartbeating so the web app still sees the machine.
             _state = LoopState.NeedsAttention;
             await MaybeHeartbeatAsync("update required", cancellationToken).ConfigureAwait(false);
-            await SafeDelayAsync(TimeSpan.FromSeconds(_heartbeatSeconds), cancellationToken).ConfigureAwait(false);
+            await SafeDelayAsync(TimeSpan.FromSeconds(EffectiveHeartbeatSeconds), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        if (_config.Paused)
+        if (_config.Paused && _config.PausedUntil is { } pausedUntil && _clock.UtcNow >= pausedUntil)
+        {
+            // A pause with an end that has passed is over: both settings are cleared, so the status and the next start agree.
+            _config = (await _configStore.LoadAsync(cancellationToken).ConfigureAwait(false)) with { Paused = false, PausedUntil = null };
+            await _configStore.SaveAsync(_config, cancellationToken).ConfigureAwait(false);
+            _log.Info("the pause has ended; the machine takes work again");
+        }
+
+        if (_config.IsPausedAt(_clock.UtcNow))
         {
             _state = LoopState.Paused;
             await MaybeHeartbeatAsync("paused", cancellationToken).ConfigureAwait(false);
-            await SafeDelayAsync(TimeSpan.FromSeconds(_heartbeatSeconds), cancellationToken).ConfigureAwait(false);
+            var wait = TimeSpan.FromSeconds(EffectiveHeartbeatSeconds);
+            if (_config.PausedUntil is { } end && end - _clock.UtcNow < wait)
+            {
+                wait = TimeSpan.FromSeconds(Math.Max(1, Math.Ceiling((end - _clock.UtcNow).TotalSeconds)));
+            }
+
+            await SafeDelayAsync(wait, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -245,7 +332,7 @@ public sealed class WorkLoop : IAsyncDisposable
         {
             _state = LoopState.Idle;
             await MaybeHeartbeatAsync("on battery", cancellationToken).ConfigureAwait(false);
-            await SafeDelayAsync(TimeSpan.FromSeconds(_heartbeatSeconds), cancellationToken).ConfigureAwait(false);
+            await SafeDelayAsync(TimeSpan.FromSeconds(EffectiveHeartbeatSeconds), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -257,7 +344,7 @@ public sealed class WorkLoop : IAsyncDisposable
         {
             _state = LoopState.Busy;
             await MaybeHeartbeatAsync("all slots busy", cancellationToken).ConfigureAwait(false);
-            await SafeDelayAsync(TimeSpan.FromSeconds(_pollSeconds), cancellationToken).ConfigureAwait(false);
+            await SafeDelayAsync(TimeSpan.FromSeconds(Math.Min(_pollSeconds, EffectiveHeartbeatSeconds)), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -289,6 +376,7 @@ public sealed class WorkLoop : IAsyncDisposable
     {
         var minimum = config.MinFreeVramMb > 0 ? config.MinFreeVramMb : DefaultMinFreeVramMb;
         return gpus
+            .Where(g => !config.IsGpuDisabled(g.Uuid))
             .Where(g => config.AllowedGpuUuids.Count == 0
                 || config.AllowedGpuUuids.Any(a => string.Equals(a, g.Uuid, StringComparison.OrdinalIgnoreCase)))
             .Where(g => g.FreeVramMb >= minimum)
@@ -328,7 +416,7 @@ public sealed class WorkLoop : IAsyncDisposable
 
         // A GPU assignment holds its GPUs until the run ends; a CPU-only assignment holds a slot only.
         var heldGpus = assignment.GpuUuids;
-        var run = new ActiveRun(assignment, CancellationTokenSource.CreateLinkedTokenSource(cancellationToken));
+        var run = new ActiveRun(assignment, CancellationTokenSource.CreateLinkedTokenSource(cancellationToken), _clock.UtcNow);
         _runs[assignment.AttemptId] = run;
         _state = LoopState.Preparing;
         _log.Info($"taking job {assignment.JobId} ({assignment.Kind})");
@@ -337,8 +425,19 @@ public sealed class WorkLoop : IAsyncDisposable
         {
             try
             {
-                await _runtime.EnsureBundleAsync(assignment.Runtime.Role, assignment.Runtime.Version, null, run.CancelSource.Token)
-                    .ConfigureAwait(false);
+                if (Downloads is { } downloads)
+                {
+                    await AwaitDownloadAsync(
+                        downloads.EnsureForRunAsync(
+                            assignment.Runtime.Role, assignment.Runtime.Version, assignment.AttemptId, assignment.Kind, run.CancelSource.Token),
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _runtime.EnsureBundleAsync(assignment.Runtime.Role, assignment.Runtime.Version, null, run.CancelSource.Token)
+                        .ConfigureAwait(false);
+                }
+
                 break;
             }
             catch (BundleInvalidException ex)
@@ -370,13 +469,26 @@ public sealed class WorkLoop : IAsyncDisposable
         // The bundle is ready; the GPUs must still be free, or the user took them while the download ran.
         if (heldGpus.Count > 0)
         {
-            var now = await _probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
+            // The user may have turned a GPU off while the runtime downloaded: the config is read again, and the GPUs are looked at as they are now.
+            try
+            {
+                _config = await _configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                _log.Warning($"the config could not be read again before job {assignment.JobId} started: {Describe(ex)}");
+            }
+
+            var now = _probe is CachedGpuProbe cached
+                ? await cached.ProbeFreshAsync(cancellationToken).ConfigureAwait(false)
+                : await _probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
             var minimum = _config.MinFreeVramMb > 0 ? _config.MinFreeVramMb : DefaultMinFreeVramMb;
             var stillFree = heldGpus.All(uuid =>
-                now.Any(g => string.Equals(g.Uuid, uuid, StringComparison.OrdinalIgnoreCase) && g.FreeVramMb >= minimum));
+                !_config.IsGpuDisabled(uuid)
+                && now.Any(g => string.Equals(g.Uuid, uuid, StringComparison.OrdinalIgnoreCase) && g.FreeVramMb >= minimum));
             if (!stillFree)
             {
-                _lastError = $"a GPU for job {assignment.JobId} is no longer free";
+                _lastError = $"a GPU for job {assignment.JobId} is no longer free or was turned off";
                 _log.Warning(_lastError);
                 _runs.TryRemove(assignment.AttemptId, out _);
                 await ReleaseSafelyAsync(assignment.AttemptId, ReleaseReasons.GpuUnavailable, cancellationToken).ConfigureAwait(false);
@@ -481,25 +593,25 @@ public sealed class WorkLoop : IAsyncDisposable
     private async Task StopWorkerAsync(ActiveRun run, IRunningProcess process, CancellationToken loopToken)
     {
         var assignment = run.Assignment;
-        if (_userStopRequested && !_stopRequested)
+        if (run.UserStopRequested && !_stopRequested && !run.Reported)
         {
-            _userStopRequested = false;
             await ReportStoppedAsync(run, 0, StopReasons.UserStopped, string.Empty, loopToken).ConfigureAwait(false);
         }
 
         var exited = process.WaitAsync(CancellationToken.None);
         // The grace is the worker's own time: the connector shutting down must not cut it short, only the worker exiting ends the wait.
+        // A force stop (now, or pressed while the grace runs) ends it at once.
         using var graceOver = new CancellationTokenSource();
         var grace = _clock.DelayAsync(TimeSpan.FromSeconds(assignment.CancelGraceSeconds ?? DefaultCancelGraceSeconds), graceOver.Token);
-        var first = await Task.WhenAny(exited, grace).ConfigureAwait(false);
+        var first = await Task.WhenAny(exited, grace, run.ForceKill.Task).ConfigureAwait(false);
+        await graceOver.CancelAsync().ConfigureAwait(false);
         if (ReferenceEquals(first, exited))
         {
-            await graceOver.CancelAsync().ConfigureAwait(false);
             await FinishRunAsync(run, await exited.ConfigureAwait(false), loopToken).ConfigureAwait(false);
             return;
         }
 
-        // The grace is over (or the connector is going down): nothing may outlive the run.
+        // The grace is over, or the user forced the stop (or the connector is going down): nothing may outlive the run.
         process.KillTree();
         await FinishRunAsync(run, null, loopToken).ConfigureAwait(false);
     }
@@ -565,9 +677,8 @@ public sealed class WorkLoop : IAsyncDisposable
                 return (StopReasons.Cancelled, 0);
             }
 
-            if (_userStopRequested)
+            if (run.UserStopRequested)
             {
-                _userStopRequested = false;
                 return (StopReasons.UserStopped, 0);
             }
 
@@ -595,13 +706,13 @@ public sealed class WorkLoop : IAsyncDisposable
         }
 
         // Exit code 0 without a report: the worker was asked to stop and obeyed.
-        return (_userStopRequested ? (StopReasons.UserStopped, 0) : (StopReasons.Cancelled, 0));
+        return (run.UserStopRequested ? (StopReasons.UserStopped, 0) : (StopReasons.Cancelled, 0));
     }
 
     private async Task MaybeHeartbeatAsync(string? stateChange, CancellationToken cancellationToken)
     {
         var now = _clock.UtcNow;
-        if (stateChange is null && now - _lastHeartbeatAt < TimeSpan.FromSeconds(_heartbeatSeconds))
+        if (stateChange is null && now - _lastHeartbeatAt < TimeSpan.FromSeconds(EffectiveHeartbeatSeconds))
         {
             return;
         }
@@ -626,10 +737,9 @@ public sealed class WorkLoop : IAsyncDisposable
                 _ => "idle",
             },
             Running: running,
-            Preparing: preparing is null ? null : new Preparing(
-                preparing.Assignment.Runtime.Role, preparing.Assignment.Runtime.Version, 0, 0),
+            Preparing: preparing is null ? null : PreparingOf(preparing.Assignment.Runtime),
             Capabilities: new Capabilities(
-                Gpus: gpus,
+                Gpus: gpus.Select(g => _config.IsGpuDisabled(g.Uuid) ? g with { Disabled = true } : g).ToList(),
                 Platform: _platform,
                 DiskFreeGb: _freeDiskGb,
                 MaxConcurrentRuns: _config.Concurrency,
@@ -640,7 +750,9 @@ public sealed class WorkLoop : IAsyncDisposable
         _pollSeconds = answer.PollSeconds > 0 ? answer.PollSeconds : _pollSeconds;
         _heartbeatSeconds = answer.HeartbeatSeconds > 0 ? answer.HeartbeatSeconds : _heartbeatSeconds;
         _expectedBundles = answer.Bundles;
+        Downloads?.Expect(answer.Bundles ?? new Dictionary<string, string>());
         _serverKinds = answer.Kinds;
+        _runInfo = RunInfoByAttempt(answer.Runs);
 
         if (answer.Revoked)
         {
@@ -655,6 +767,60 @@ public sealed class WorkLoop : IAsyncDisposable
             _lastError = "the server needs a newer connector; update the connector and it will take work again";
             _log.Warning(_lastError);
         }
+    }
+
+    /// <summary>
+    /// Waits for a run's download, and keeps the heartbeat going meanwhile: a runtime of several gigabytes takes minutes, and the server, the web app and the
+    /// window must keep hearing how far it is (the heartbeat's <c>preparing</c>). A heartbeat that fails here is logged and tried again; the tick that follows
+    /// deals with a revoked credential.
+    /// </summary>
+    private async Task AwaitDownloadAsync(Task download, CancellationToken loopToken)
+    {
+        while (!download.IsCompleted)
+        {
+            using var wake = CancellationTokenSource.CreateLinkedTokenSource(loopToken);
+            var pause = SafeDelayAsync(TimeSpan.FromSeconds(EffectiveHeartbeatSeconds), wake.Token);
+            var first = await Task.WhenAny(download, pause).ConfigureAwait(false);
+            await wake.CancelAsync().ConfigureAwait(false);
+            if (ReferenceEquals(first, download) || loopToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            try
+            {
+                await MaybeHeartbeatAsync(null, loopToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                _log.Warning($"a heartbeat during the download of the runtime failed: {Describe(ex)}");
+            }
+        }
+
+        await download.ConfigureAwait(false);
+    }
+
+    /// <summary>The heartbeat's <c>preparing</c> for a run still fetching its runtime: the real megabytes when the download manager has them, else zeros.</summary>
+    private Preparing PreparingOf(RuntimeSpec runtime)
+    {
+        var progress = Downloads?.GetProgress(runtime.Role);
+        return progress is not null && string.Equals(progress.Version, runtime.Version, StringComparison.Ordinal)
+            ? new Preparing(runtime.Role, runtime.Version, progress.DoneMb, progress.TotalMb)
+            : new Preparing(runtime.Role, runtime.Version, 0, 0);
+    }
+
+    private static Dictionary<string, RunInfo> RunInfoByAttempt(IReadOnlyList<RunInfo>? runs)
+    {
+        var byAttempt = new Dictionary<string, RunInfo>(StringComparer.Ordinal);
+        foreach (var run in runs ?? [])
+        {
+            if (!string.IsNullOrEmpty(run.AttemptId))
+            {
+                byAttempt[run.AttemptId] = run;
+            }
+        }
+
+        return byAttempt;
     }
 
     private async Task HandleRevokedAsync(CancellationToken cancellationToken)
@@ -723,9 +889,8 @@ public sealed class WorkLoop : IAsyncDisposable
     private async Task SettlePreparingRunAsync(ActiveRun run, CancellationToken loopToken)
     {
         _runs.TryRemove(run.Assignment.AttemptId, out _);
-        if (_userStopRequested && !_stopRequested && !loopToken.IsCancellationRequested)
+        if (run.UserStopRequested && !_stopRequested && !loopToken.IsCancellationRequested)
         {
-            _userStopRequested = false;
             await ReportStoppedAsync(run, 0, StopReasons.UserStopped, string.Empty, loopToken).ConfigureAwait(false);
         }
         else
@@ -792,8 +957,19 @@ public sealed class WorkLoop : IAsyncDisposable
         }
     }
 
-    private sealed class ActiveRun(Assignment assignment, CancellationTokenSource cancelSource)
+    private sealed class ActiveRun(Assignment assignment, CancellationTokenSource cancelSource, DateTimeOffset startedAt)
     {
+        public DateTimeOffset StartedAt { get; } = startedAt;
+
+        /// <summary>The user asked for this run, and only this run, to stop.</summary>
+        public volatile bool UserStopRequested;
+
+        /// <summary>A stop is under way (the window shows "Stopping").</summary>
+        public volatile bool Stopping;
+
+        /// <summary>Completes when the user forces the stop: the worker's tree is killed without waiting out the grace.</summary>
+        public TaskCompletionSource ForceKill { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Assignment Assignment { get; } = assignment;
 
         public CancellationTokenSource CancelSource { get; } = cancelSource;

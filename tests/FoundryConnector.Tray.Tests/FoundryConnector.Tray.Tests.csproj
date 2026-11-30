@@ -5,6 +5,8 @@
     <IsTestProject>true</IsTestProject>
     <!-- The tray project targets the Windows desktop; testing it from Linux CI needs the Windows targeting pack. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
@@ -13,7 +15,16 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The theme dictionaries are read as plain XML to check that Light and Dark carry the same keys. -->
+    <Content Include="..\..\src\FoundryConnector.Tray\Themes\*.xaml" Link="Themes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
+    <!-- UseWPF takes these out of the implicit usings. -->
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
     <ProjectReference Include="..\..\src\FoundryConnector.Tray\FoundryConnector.Tray.csproj" />
   </ItemGroup>
 </Project>

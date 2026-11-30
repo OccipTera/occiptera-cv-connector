@@ -1,14 +1,18 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Windows.Forms;
 
 namespace FoundryConnector.Tray;
 
 /// <summary>
-/// The tray's icon, drawn in code so the project carries no binary asset: a chip glyph with a state dot. The dot's colour is a
-/// shortcut only - the tooltip and the menu always say the state in words (04 section 2a).
+/// The tray's icon: the owner's icon (<c>Assets/app.ico</c>, frames 16 to 256) with a state dot over its bottom right corner, at the size the shell
+/// asks for (16 px at 100%, 24 at 150%, 32 at 200%). The dot's colour is a shortcut only: the tooltip and the flyout always say the state in words
+/// (04 section 2a).
 /// </summary>
 internal static class TrayIconFactory
 {
+    private const string IconUri = "pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico";
+
     private static readonly Dictionary<TrayIcon, Color> DotColors = new()
     {
         [TrayIcon.NotPaired] = Color.FromArgb(107, 114, 128),
@@ -20,51 +24,61 @@ internal static class TrayIconFactory
         [TrayIcon.ServiceNotRunning] = Color.FromArgb(220, 38, 38),
     };
 
-    // One icon per state, kept for the life of the tray: Icon.FromHandle does not own the handle, so redrawing on every
+    // One icon per state and size, kept for the life of the tray: Icon.FromHandle does not own the handle, so redrawing on every
     // refresh would leak one HICON per tick.
-    private static readonly Dictionary<TrayIcon, Icon> Cached = new();
+    private static readonly Dictionary<(TrayIcon State, int Size), Icon> Cached = [];
 
-    public static Icon Create(TrayIcon state)
+    public static Icon Create(TrayIcon state) => Create(state, SystemInformation.SmallIconSize.Width);
+
+    public static Icon Create(TrayIcon state, int size)
     {
-        if (Cached.TryGetValue(state, out var cached))
+        if (Cached.TryGetValue((state, size), out var cached))
         {
             return cached;
         }
 
-        var icon = Draw(state);
-        Cached[state] = icon;
+        var icon = Draw(state, size);
+        Cached[(state, size)] = icon;
         return icon;
     }
 
-    private static Icon Draw(TrayIcon state)
+    /// <summary>The state's dot colour, for tests.</summary>
+    internal static Color DotColor(TrayIcon state) => DotColors[state];
+
+    private static Icon Draw(TrayIcon state, int size)
     {
-        using var bitmap = new Bitmap(32, 32);
+        using var bitmap = new Bitmap(size, size);
         using (var g = Graphics.FromImage(bitmap))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.Transparent);
 
-            // The chip: a rounded square with a smaller square inside, and pins on the four sides.
-            using var chip = new Pen(Color.FromArgb(63, 79, 214), 2f);
-            g.DrawRectangle(chip, 7, 7, 18, 18);
-            g.DrawRectangle(chip, 13, 13, 6, 6);
-            using var pin = new Pen(Color.FromArgb(63, 79, 214), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawLine(pin, 12, 2, 12, 6);
-            g.DrawLine(pin, 20, 2, 20, 6);
-            g.DrawLine(pin, 12, 26, 12, 30);
-            g.DrawLine(pin, 20, 26, 20, 30);
-            g.DrawLine(pin, 2, 12, 6, 12);
-            g.DrawLine(pin, 2, 20, 6, 20);
-            g.DrawLine(pin, 26, 12, 30, 12);
-            g.DrawLine(pin, 26, 20, 30, 20);
+            using (var baseIcon = LoadBase(size))
+            {
+                g.DrawImage(baseIcon.ToBitmap(), 0, 0, size, size);
+            }
 
-            // The state dot, bottom right, with a ring so it reads on any taskbar colour.
+            // The state dot, bottom right, with a light ring so it reads on any taskbar colour: 10 px on the 32 px icon, in proportion at other sizes.
+            var ring = Math.Max(1f, size / 16f);
+            var diameter = Math.Max(6f, size * 10f / 32f);
+            var left = size - diameter - (ring / 2f);
+            var top = size - diameter - (ring / 2f);
             using var dot = new SolidBrush(DotColors[state]);
-            using var ring = new Pen(Color.FromArgb(223, 227, 234), 2f);
-            g.FillEllipse(dot, 21, 21, 10, 10);
-            g.DrawEllipse(ring, 21, 21, 10, 10);
+            using var ringPen = new Pen(Color.FromArgb(223, 227, 234), ring);
+            g.FillEllipse(dot, left, top, diameter, diameter);
+            g.DrawEllipse(ringPen, left, top, diameter, diameter);
         }
 
         return Icon.FromHandle(bitmap.GetHicon());
+    }
+
+    // The .ico holds 16, 20, 24, 32, 40, 48, 64 and 256: the Icon constructor picks the frame that fits the size best.
+    private static Icon LoadBase(int size)
+    {
+        var resource = System.Windows.Application.GetResourceStream(new Uri(IconUri, UriKind.Absolute))
+            ?? throw new InvalidOperationException("The tray icon is not in the assembly.");
+        using var stream = resource.Stream;
+        return new Icon(stream, new Size(size, size));
     }
 }

@@ -30,7 +30,9 @@ public sealed record TrayMenu(
     bool CanOpenFoundry,
     bool CanShowLogs,
     bool CanRunChecks,
-    bool CanQuit);
+    bool CanQuit,
+    bool CanOpenWindow = true,
+    string? DownloadsLabel = null);
 
 /// <summary>
 /// The tray's whole view of the service, mapped from the pipe's <see cref="StatusDto"/> (04 section 2a): icon, tooltip and menu
@@ -60,6 +62,9 @@ public sealed class TrayStatusViewModel
     /// <summary>True while the icon should flash: needs attention, and only then (toasts are for this state alone).</summary>
     public bool NeedsAttention { get; }
 
+    /// <summary>The service's status this view was made from; null for the view of a service that is not running.</summary>
+    public StatusDto? Status { get; }
+
     private readonly record struct View(string Label, string Detail, double? Progress, TrayIcon Icon, TrayMenu Menu, bool Attention);
 
     private TrayStatusViewModel(View view)
@@ -77,6 +82,7 @@ public sealed class TrayStatusViewModel
     public TrayStatusViewModel(StatusDto status)
         : this(Build(status))
     {
+        Status = status;
     }
 
     /// <summary>The view while the service's pipe is not there: the tray says so in words and offers only to quit.</summary>
@@ -85,7 +91,7 @@ public sealed class TrayStatusViewModel
         "The connector service is not running. Start it with `foundry-connector run`, or install it with `foundry-connector install`.",
         null,
         TrayIcon.ServiceNotRunning,
-        new TrayMenu(false, false, false, false, false, false, false, true),
+        new TrayMenu(false, false, false, false, false, false, false, true, CanOpenWindow: true, DownloadsLabel: null),
         false));
 
     private static View Build(StatusDto status)
@@ -139,9 +145,19 @@ public sealed class TrayStatusViewModel
             CanOpenFoundry: !string.IsNullOrEmpty(status.WebUrl),
             CanShowLogs: true,
             CanRunChecks: true,
-            CanQuit: true);
+            CanQuit: true,
+            CanOpenWindow: true,
+            DownloadsLabel: DownloadsLabel(status));
 
         return new View(label, detail, progress, icon, menu, status.State == ConnectorState.NeedsAttention);
+    }
+
+    /// <summary>"1 active" while runtimes are queued, downloading, paused, being checked or updated; null when none are.</summary>
+    private static string? DownloadsLabel(StatusDto status)
+    {
+        var active = status.Runtimes?.Count(r => r.Phase is RuntimePhase.Queued or RuntimePhase.Downloading or RuntimePhase.Paused
+            or RuntimePhase.Verifying or RuntimePhase.Updating) ?? 0;
+        return active > 0 ? $"{active} active" : null;
     }
 }
 

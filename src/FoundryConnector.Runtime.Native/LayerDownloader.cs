@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using FoundryConnector.Bundles;
 using FoundryConnector.Platform;
 
@@ -11,6 +13,11 @@ namespace FoundryConnector.Runtime.Native;
 /// expires mid-download (a 403 or 401 from the blob host on a link that was valid) is replaced once per expiry by asking for a fresh
 /// one. Transient answers (5xx, timeouts, dropped connections) are retried with backoff through the clock. Nothing that names a link
 /// or its query string is ever put in an exception message.
+/// <para>
+/// Beside the part, <c>{sha256}.part.ok</c> holds the count of contiguous bytes known to be written (design 25 section 4.6), flushed after each
+/// slice. Ranges run in parallel, so a stop can leave a range finished past one that did not: on any failure or cancel the part is cut back to the
+/// contiguous bytes, and a resume, in the same run or after a restart, starts from the checkpoint and never from a hole.
+/// </para>
 /// </summary>
 public sealed class LayerDownloader
 {
@@ -25,14 +32,76 @@ public sealed class LayerDownloader
     private readonly HttpClient _http;
     private readonly IClock _clock;
     private readonly int _maxParallel;
+    private readonly int _rangeBytes;
 
-    public LayerDownloader(HttpClient http, IClock clock, int maxParallel = DefaultMaxParallel)
+    /// <param name="http">The client the ranges are fetched with.</param>
+    /// <param name="clock">The clock the retries' backoff waits on.</param>
+    /// <param name="maxParallel">The most ranges in flight at once.</param>
+    /// <param name="rangeBytes">The size of one ranged GET; smaller than the default only in tests, so a layer of a few kilobytes spans several ranges.</param>
+    public LayerDownloader(HttpClient http, IClock clock, int maxParallel = DefaultMaxParallel, int rangeBytes = RangeBytes)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(clock);
+        ArgumentOutOfRangeException.ThrowIfLessThan(rangeBytes, 1);
         _http = http;
         _clock = clock;
         _maxParallel = maxParallel;
+        _rangeBytes = rangeBytes;
+    }
+
+    /// <summary>The checkpoint beside a part file: one line, the count of contiguous bytes known to be written.</summary>
+    public static string CheckpointPath(string partPath) => partPath + ".ok";
+
+    /// <summary>The bytes the checkpoint vouches for, or null when there is no readable checkpoint.</summary>
+    public static long? ReadCheckpoint(string partPath)
+    {
+        try
+        {
+            var text = File.ReadAllText(CheckpointPath(partPath)).Trim();
+            return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) ? bytes : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Records the contiguous bytes written and flushes them to disk, so a restart can trust them.</summary>
+    public static void WriteCheckpoint(string partPath, long bytes)
+    {
+        using var stream = new FileStream(CheckpointPath(partPath), FileMode.Create, FileAccess.Write, FileShare.Read);
+        stream.Write(Encoding.ASCII.GetBytes(bytes.ToString(CultureInfo.InvariantCulture)));
+        stream.Flush(flushToDisk: true);
+    }
+
+    /// <summary>Removes a part's checkpoint; a missing one is not an error.</summary>
+    public static void DeleteCheckpoint(string partPath)
+    {
+        try
+        {
+            File.Delete(CheckpointPath(partPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left behind, it is deleted with the part at the next start.
+        }
+    }
+
+    /// <summary>Cuts a part back to <paramref name="bytes"/>; a part that is shorter, gone or locked is left as it is.</summary>
+    public static void TruncateTo(string partPath, long bytes)
+    {
+        try
+        {
+            using var stream = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            if (stream.Length > bytes)
+            {
+                stream.SetLength(bytes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Nothing to cut; the whole-file digest still decides before anything is used.
+        }
     }
 
     /// <summary>
@@ -53,27 +122,75 @@ public sealed class LayerDownloader
         {
             // More than the layer can hold: a leftover of something else. Start over.
             part.Delete();
+            DeleteCheckpoint(partPath);
+            part.Refresh();
         }
 
-        var done = part.Exists ? part.Length : 0L;
-        while (done < layer.SizeBytes)
+        var done = 0L;
+        if (part.Exists)
         {
-            try
+            // With a checkpoint only the bytes it vouches for are trusted (parallel ranges can leave a hole past it); without one the file's length is.
+            done = ReadCheckpoint(partPath) is { } vouched ? Math.Min(vouched, part.Length) : part.Length;
+            TruncateTo(partPath, done);
+            WriteCheckpoint(partPath, done);
+        }
+        else
+        {
+            DeleteCheckpoint(partPath);
+        }
+
+        var slice = new SliceState();
+        try
+        {
+            while (done < layer.SizeBytes)
             {
-                done += await DownloadChunkAsync(url, done, layer.SizeBytes, partPath, progress, cancellationToken).ConfigureAwait(false);
+                slice.ContiguousEnd = done;
+                try
+                {
+                    done += await DownloadSliceAsync(url, done, layer.SizeBytes, partPath, progress, slice, cancellationToken).ConfigureAwait(false);
+                    WriteCheckpoint(partPath, done);
+                }
+                catch (ExpiredLinkException)
+                {
+                    // The link that was valid has expired: ask for a fresh one and carry on from the contiguous bytes on disk.
+                    done = Math.Max(done, slice.ContiguousEnd);
+                    url = await freshUrl().ConfigureAwait(false);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch (ExpiredLinkException)
+        }
+        catch
+        {
+            // A cancel or a failure; every range in flight has stopped by now. Keep the bytes that are contiguous from the start, cut what follows,
+            // and say so in the checkpoint: a range that finished after a gap is discarded, so a resume never trusts a hole. A part that was
+            // deleted (the server's answer showed it was not the layer) leaves no checkpoint behind either.
+            var keep = Math.Max(done, slice.ContiguousEnd);
+            if (File.Exists(partPath))
             {
-                // The link that was valid has expired: ask for a fresh one and carry on from the bytes on disk.
-                url = await freshUrl().ConfigureAwait(false);
+                TruncateTo(partPath, keep);
+                try
+                {
+                    WriteCheckpoint(partPath, keep);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The original failure is what the caller must see; with no checkpoint the next start deletes the part and begins again.
+                    DeleteCheckpoint(partPath);
+                }
+            }
+            else
+            {
+                DeleteCheckpoint(partPath);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
 
         try
         {
             await LayerVerifier.VerifyFileAsync(partPath, layer, cancellationToken).ConfigureAwait(false);
+            DeleteCheckpoint(partPath); // the whole file is verified: the checkpoint has done its job
         }
         catch (BundleInvalidException)
         {
@@ -84,29 +201,33 @@ public sealed class LayerDownloader
                 part.Delete();
             }
 
+            DeleteCheckpoint(partPath);
             throw;
         }
     }
 
     /// <summary>Fetches the next slice of the layer, in parallel ranges, and returns the bytes it appended to the file.</summary>
-    private async Task<long> DownloadChunkAsync(
-        string url, long done, long total, string partPath, IProgress<long>? progress, CancellationToken cancellationToken)
+    private async Task<long> DownloadSliceAsync(
+        string url, long done, long total, string partPath, IProgress<long>? progress, SliceState state, CancellationToken cancellationToken)
     {
-        var end = Math.Min(done + (long)_maxParallel * RangeBytes, total);
+        var end = Math.Min(done + (long)_maxParallel * _rangeBytes, total);
         var ranges = new List<(long Start, long Finish)>();
-        for (var start = done; start < end; start += RangeBytes)
+        for (var start = done; start < end; start += _rangeBytes)
         {
-            ranges.Add((start, Math.Min(start + RangeBytes, total)));
+            ranges.Add((start, Math.Min(start + _rangeBytes, total)));
         }
 
         var results = new (long Bytes, bool Complete) [ranges.Count];
+        var all = new List<Task<(long Bytes, bool Complete)>>();
         var pending = new Queue<(int Index, Task<(long Bytes, bool Complete)> Task)>();
         try
         {
             for (var i = 0; i < ranges.Count; i++)
             {
                 var (start, finish) = ranges[i];
-                pending.Enqueue((i, FetchRangeAsync(url, start, finish, partPath, progress, cancellationToken)));
+                var fetch = FetchRangeAsync(url, start, finish, partPath, progress, cancellationToken);
+                all.Add(fetch);
+                pending.Enqueue((i, fetch));
                 if (pending.Count == _maxParallel)
                 {
                     await AwaitNextAsync(pending, results).ConfigureAwait(false);
@@ -122,6 +243,14 @@ public sealed class LayerDownloader
         {
             // Ranges still in flight must have stopped writing before the caller touches the file again.
             await Task.WhenAll(pending.Select(p => p.Task)).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+            // The bytes that are certain: the ranges that finished, counted from the start of this slice up to the first one that did not.
+            var contiguous = done;
+            for (var i = 0; i < all.Count && all[i].IsCompletedSuccessfully && all[i].Result.Complete; i++)
+            {
+                contiguous = ranges[i].Finish;
+            }
+
+            state.ContiguousEnd = contiguous;
             throw;
         }
 
@@ -273,6 +402,12 @@ public sealed class LayerDownloader
         }
 
         return (received, true);
+    }
+
+    /// <summary>Where the contiguous bytes of the slice in flight end; set when a slice fails, so the caller keeps exactly those.</summary>
+    private sealed class SliceState
+    {
+        public long ContiguousEnd { get; set; }
     }
 
     private sealed class ExpiredLinkException : Exception;

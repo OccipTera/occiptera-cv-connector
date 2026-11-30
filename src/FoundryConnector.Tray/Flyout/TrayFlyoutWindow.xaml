@@ -1,0 +1,82 @@
+<Window x:Class="FoundryConnector.Tray.Flyout.TrayFlyoutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource ThemedWindow}"
+        Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        ShowInTaskbar="False" Topmost="True" SizeToContent="WidthAndHeight" ShowActivated="True"
+        AutomationProperties.Name="Foundry Connector tray menu">
+  <Window.Resources>
+    <!-- One row: 36 high, icon, words, an optional note on the right. -->
+    <Style x:Key="FlyoutRow" TargetType="Button">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Margin" Value="5,0" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+                <ContentPresenter VerticalAlignment="Center" />
+              </Border>
+              <Border x:Name="Ring" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource Accent}"
+                      IsHitTestVisible="False" Visibility="Collapsed" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+              </Trigger>
+              <Trigger Property="Tag" Value="open">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Border x:Name="Card" Margin="12" Width="330" CornerRadius="10" Padding="0,6" BorderThickness="1"
+            Background="{DynamicResource SurfaceRaised}" BorderBrush="{DynamicResource Border}">
+      <Border.Effect>
+        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.25" Color="{DynamicResource ShadowColor}" />
+      </Border.Effect>
+      <StackPanel KeyboardNavigation.TabNavigation="Continue">
+        <Border Padding="16,10,16,12" Margin="0,0,0,4" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="Dot" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock x:Name="TitleText" FontWeight="SemiBold" />
+            </StackPanel>
+            <TextBlock x:Name="DetailText" Margin="28,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" />
+            <ProgressBar x:Name="RunProgress" Margin="28,8,0,0" AutomationProperties.Name="Progress" />
+          </StackPanel>
+        </Border>
+        <StackPanel x:Name="Items" />
+      </StackPanel>
+    </Border>
+
+    <!-- The pause lengths: a second small card to the left of the "Pause new work" row. -->
+    <Popup x:Name="PauseMenu" Placement="Left" AllowsTransparency="True" StaysOpen="True" PopupAnimation="None" Focusable="False"
+           Opened="OnPauseMenuToggled" Closed="OnPauseMenuToggled">
+      <Border Margin="12" Width="200" CornerRadius="10" Padding="0,6" BorderThickness="1"
+              Background="{DynamicResource SurfaceRaised}" BorderBrush="{DynamicResource Border}"
+              AutomationProperties.Name="Pause new work: how long">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.25" Color="{DynamicResource ShadowColor}" />
+        </Border.Effect>
+        <StackPanel x:Name="PauseItems" />
+      </Border>
+    </Popup>
+  </Grid>
+</Window>

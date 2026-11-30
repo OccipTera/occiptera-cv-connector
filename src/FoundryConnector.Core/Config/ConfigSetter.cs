@@ -7,14 +7,14 @@ public sealed class ConfigSettingException(string message) : Exception(message);
 
 /// <summary>
 /// <c>config set &lt;key&gt; &lt;value&gt;</c> (04 section 2): exactly the keys the command lists, each validated, with a plain-sentence
-/// error. <c>gpu.allow</c> accepts GPU indexes as well as UUIDs; indexes are resolved through the probe and stored as UUIDs, so the
+/// error. <c>gpu.allow</c> and <c>gpu.disabled</c> accept GPU indexes as well as UUIDs; indexes are resolved through the probe and stored as UUIDs, so the
 /// setting keeps naming the right card whatever order nvidia-smi and CUDA number them in.
 /// </summary>
 public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
 {
     private static readonly string[] Keys =
     [
-        "gpu.allow", "gpu.minFreeVramMb", "workloads", "concurrency", "scratchDir", "cache.maxGb",
+        "gpu.allow", "gpu.disabled", "gpu.minFreeVramMb", "workloads", "concurrency", "scratchDir", "cache.maxGb",
         "power.allowOnBattery", "proxy", "runtime", "webUrl",
     ];
 
@@ -28,7 +28,8 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
         var config = await _store.LoadAsync(cancellationToken);
         var updated = key switch
         {
-            "gpu.allow" => config with { AllowedGpuUuids = await ParseGpuAllowAsync(value, cancellationToken) },
+            "gpu.allow" => config with { AllowedGpuUuids = await ParseGpuListAsync(key, value, cancellationToken) },
+            "gpu.disabled" => config with { DisabledGpuUuids = await ParseGpuListAsync(key, value, cancellationToken) },
             "gpu.minFreeVramMb" => config with { MinFreeVramMb = ParseNonNegativeMb(key, value) },
             "workloads" => config with { Workloads = ParseKinds(key, value) },
             "concurrency" => config with { Concurrency = ParseConcurrency(value) },
@@ -43,10 +44,11 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
         await _store.SaveAsync(updated, cancellationToken);
     }
 
-    private async Task<IReadOnlyList<string>> ParseGpuAllowAsync(string value, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ParseGpuListAsync(string key, string value, CancellationToken cancellationToken)
     {
         var parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
+        // 'none' (or nothing) clears the list; it is the way to turn every GPU back on.
+        if (parts.Length == 0 || (parts.Length == 1 && string.Equals(parts[0], "none", StringComparison.OrdinalIgnoreCase)))
         {
             return [];
         }
@@ -66,7 +68,7 @@ public sealed class ConfigSetter(IConfigStore store, IGpuProbe probe)
             else
             {
                 throw new ConfigSettingException(
-                    $"the setting 'gpu.allow' names a GPU that is not on this machine: '{part}'; give a UUID or an index from 'nvidia-smi'");
+                    $"the setting '{key}' names a GPU that is not on this machine: '{part}'; give a UUID or an index from 'nvidia-smi'");
             }
         }
 

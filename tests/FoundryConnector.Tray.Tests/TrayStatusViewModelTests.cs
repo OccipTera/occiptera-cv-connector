@@ -155,4 +155,29 @@ public sealed class TrayStatusViewModelTests
             Assert.Contains(view.StateLabel, view.Tooltip);
         }
     }
+
+    [Fact]
+    public void The_window_can_always_be_opened()
+    {
+        foreach (var state in new[] { ConnectorState.NotPaired, ConnectorState.Idle, ConnectorState.Busy, ConnectorState.Preparing, ConnectorState.Paused, ConnectorState.NeedsAttention })
+        {
+            Assert.True(new TrayStatusViewModel(Status(state)).Menu.CanOpenWindow);
+        }
+
+        Assert.True(TrayStatusViewModel.ServiceNotRunning().Menu.CanOpenWindow);
+    }
+
+    [Fact]
+    public void The_downloads_label_counts_the_runtimes_being_fetched_and_is_absent_when_none_are()
+    {
+        var none = new TrayStatusViewModel(Status(ConnectorState.Idle));
+        var ready = new RuntimeStatus("tracking", "1.4.0", RuntimePhase.Ready, 0, 0, 0, 0, null, null);
+        var downloading = new RuntimeStatus("training", "1.2.0", RuntimePhase.Downloading, 100, 500, 400, 10, null, null);
+        var one = new TrayStatusViewModel(Status(ConnectorState.Idle) with { Runtimes = [ready, downloading] });
+        var two = new TrayStatusViewModel(Status(ConnectorState.Idle) with { Runtimes = [downloading, downloading with { Role = "tracking", Phase = RuntimePhase.Paused }] });
+
+        Assert.Null(none.Menu.DownloadsLabel);
+        Assert.Equal("1 active", one.Menu.DownloadsLabel);
+        Assert.Equal("2 active", two.Menu.DownloadsLabel);
+    }
 }

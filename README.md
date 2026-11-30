@@ -6,7 +6,7 @@ API over HTTPS (nothing connects in), takes the work the API gives it, runs it i
 runtime bundle, and reports back. The results land in the app exactly as if the cloud had run them.
 
 - **Design:** the workspace's `docs/design/local-compute/` (04 is this program; 02 is the API it calls; 06 is security; 10 is the bundle format).
-- **Stack:** .NET 10 (C#). On Windows: a Windows service, a WinForms tray with a first-run pairing window, and a WiX installer. Linux (systemd, sandbox) is not built yet.
+- **Stack:** .NET 10 (C#). On Windows: a Windows service, a WPF tray (light and dark theme) with a first-run pairing window, and a WiX installer. Linux (systemd, sandbox) is not built yet.
 - **Status:** the connector, its command line, the tray and the installer are built and tested with fakes. It has not yet run a real job on a real GPU: that is the next step.
 
 ## Using it
@@ -28,6 +28,28 @@ Exit codes: 0 ok, 1 a failed check or operation, 2 wrong usage, 3 the service is
 
 Normal users do not use the command line: the MSI installs the service, the tray (an icon by the clock) and the first-run window, and
 pairing is pasting the code there.
+
+### The Foundry Connector window
+
+Click the tray icon and choose **Open Foundry Connector** (or start it from the Start menu) to manage this computer. The window shows its state in words
+(Idle, Busy, Preparing, Paused, Needs attention, Not paired, Service not running) and refreshes every second while it is open. Closing it keeps the tray.
+
+- **Not paired:** the window offers **Pair** (the pairing code from the web app's My machines) and **Run checks**.
+- **Resources:** every GPU found, with how much memory is free and what it is doing. **Use for Foundry jobs** turns a GPU off or on. A GPU that is off
+  gets no new jobs, and the web app shows it as off; with every GPU off the machine takes no GPU jobs. Turning off a GPU that is running a job asks
+  first: the job keeps running and only new jobs stop coming. The choice is kept across restarts.
+- **Jobs on this computer:** each running job with its progress. **Stop** ends it as stopped by you (it has up to 60 seconds to save its work, and the web
+  app offers to run it again); while it is stopping, **Force stop now** ends it at once and may lose the work since its last save.
+- **Runtimes:** the tracking and training runtimes this computer downloads from Foundry, checked before they run. A runtime that is not here yet shows a
+  notice and **Download now** (the whole set, one at a time) or **Download** on its own row; **Later** hides the notice until the window is started again.
+  A job that needs a runtime downloads it itself, so a first job waits for it.
+- **Downloads** (the button with a badge for downloads under way) opens a list with the speed and time left. **Pause** keeps what was fetched and **Resume**
+  continues from there, also after the computer restarts; **Stop** deletes the unfinished download. While a job waits for a download it cannot be paused, and
+  stopping it asks first because the job stops too. A failed download shows **Retry** and resumes from where it stopped.
+- **Pause new work** stops new jobs until you resume, for an hour, or until tomorrow morning; jobs already running keep going.
+- The **...** menu has Open Foundry, Run checks, Show logs, the theme (System, Light or Dark, kept per Windows user) and **Detach this computer...**, which asks for
+  an administrator (the Windows prompt), forgets this computer's credential and returns the window to Not paired. If you refuse the prompt, nothing changes.
+- If the service is not running, the window says so and **Start it** asks Windows for an administrator and starts it.
 
 ## Building and trying it
 

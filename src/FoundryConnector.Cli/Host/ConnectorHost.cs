@@ -47,6 +47,7 @@ public sealed class ConnectorHost : IAsyncDisposable
     private readonly IConnectorControl _control;
     private readonly ICallerResolver? _callerResolver;
     private readonly IMachineMetrics _metrics;
+    private readonly IDisposable? _downloads;
     private readonly CancellationTokenSource _cts = new();
 
     /// <summary>
@@ -61,7 +62,8 @@ public sealed class ConnectorHost : IAsyncDisposable
         IConnectorControl control,
         ICallerResolver? callerResolver,
         ILog log,
-        IMachineMetrics metrics)
+        IMachineMetrics metrics,
+        IDisposable? downloads = null)
     {
         _paths = paths;
         _secrets = secrets;
@@ -71,6 +73,7 @@ public sealed class ConnectorHost : IAsyncDisposable
         _callerResolver = callerResolver;
         _log = log;
         _metrics = metrics;
+        _downloads = downloads;
     }
 
     /// <summary>
@@ -137,7 +140,9 @@ public sealed class ConnectorHost : IAsyncDisposable
         var address = new ApiAddress(new Uri(url));
         var api = new ConnectorApiClient(address, http, secrets, clock);
 
-        var probe = new NvidiaSmiProbe(new ProcessCommandRunner());
+        // One cached probe is shared by the loop and the control pipe: a window asking for the status every second must not start nvidia-smi each time.
+        var rawProbe = new NvidiaSmiProbe(new ProcessCommandRunner());
+        var probe = new CachedGpuProbe(rawProbe, clock);
         var sandbox = new ProcessSandbox();
         var platform = PlatformName();
         IReadOnlyList<string> roles = ["tracking", "training"];
@@ -146,6 +151,8 @@ public sealed class ConnectorHost : IAsyncDisposable
         var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy);
         runtime.CleanUpAfterCrash();
 
+        // The download manager: the window starts, pauses and stops downloads through it, and the loop fetches a job's runtime through it too.
+        var downloads = new RuntimeDownloads(runtime, clock, paths.Layers, roles: roles, log: log, readyFile: Path.Combine(paths.Data, "ready-runtimes.json"));
         var power = new WindowsPowerRequest();
         var loop = new WorkLoop(api, probe, runtime, new AssignmentValidator(), power, configStore, secrets, version, log, clock)
         {
@@ -153,10 +160,11 @@ public sealed class ConnectorHost : IAsyncDisposable
             FreeRamMb = metrics.FreeRamMb,
             FreeDiskGb = metrics.FreeDiskGb(paths.Data),
             Development = options.Development,
+            Downloads = downloads,
         };
 
         var doctor = new DoctorRunner(
-            probe,
+            rawProbe,
             api,
             secrets,
             configStore,
@@ -169,7 +177,8 @@ public sealed class ConnectorHost : IAsyncDisposable
             },
             selfTest: null);
 
-        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development, log);
+        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development, log, clock, downloads);
+        downloads.StopRun = attemptId => loop.StopRun(attemptId, force: false);
         var callerResolver = CreateCallerResolver();
 
         if (options.Development)
@@ -178,7 +187,7 @@ public sealed class ConnectorHost : IAsyncDisposable
         }
 
         log.Info($"the connector is starting ({version}, {(options.AsService ? "service" : "foreground")})");
-        return new ConnectorHost(paths, secrets, http, loop, control, callerResolver, log, metrics);
+        return new ConnectorHost(paths, secrets, http, loop, control, callerResolver, log, metrics, downloads);
     }
 
     /// <summary>
@@ -324,6 +333,7 @@ public sealed class ConnectorHost : IAsyncDisposable
     {
         _cts.Cancel();
         await _loop.DisposeAsync().ConfigureAwait(false);
+        _downloads?.Dispose();
         _http.Dispose();
         _cts.Dispose();
     }

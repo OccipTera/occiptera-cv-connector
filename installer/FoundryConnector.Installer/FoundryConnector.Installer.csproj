@@ -17,8 +17,10 @@
     <!-- The self-contained connector build to package, produced by build/publish.ps1 before the
          installer is built. -->
     <ConnectorBuildDir Condition="'$(ConnectorBuildDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\win-x64</ConnectorBuildDir>
+    <!-- The icon the MSI carries: the tray's own, so Apps & features and the Start-menu entry match the window. -->
+    <AppIconFile Condition="'$(AppIconFile)' == ''">$(MSBuildThisFileDirectory)..\..\src\FoundryConnector.Tray\Assets\app.ico</AppIconFile>
     <!-- The preprocessor variables the .wxs reads. -->
-    <DefineConstants>Version=$(Version);ConnectorBuildDir=$(ConnectorBuildDir)</DefineConstants>
+    <DefineConstants>Version=$(Version);ConnectorBuildDir=$(ConnectorBuildDir);AppIconFile=$(AppIconFile)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

@@ -65,6 +65,29 @@ public sealed class TrayController
     public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken) =>
         _client.StopCurrentRunAsync(cancellationToken);
 
+    /// <summary>Stop one run (the main window's Stop and Force stop now). Nothing is sent for an empty attempt id.</summary>
+    public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken) =>
+        _client.StopRunAsync(attemptId, force, cancellationToken);
+
+    public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken) =>
+        _client.SetGpuEnabledAsync(uuid, enabled, cancellationToken);
+
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) =>
+        _client.RuntimeDownloadAsync(role, cancellationToken);
+
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) =>
+        _client.RuntimePauseAsync(role, cancellationToken);
+
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) =>
+        _client.RuntimeResumeAsync(role, cancellationToken);
+
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) =>
+        _client.RuntimeStopAsync(role, cancellationToken);
+
+    /// <summary>"Pause new work - until" a given time (the pause operation's until argument); the main window uses the three lengths above.</summary>
+    public Task PauseUntilAsync(DateTimeOffset until, CancellationToken cancellationToken) =>
+        _client.PauseAsync(until, cancellationToken);
+
     public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken) =>
         _client.PairAsync(code, machineName, cancellationToken);
 

@@ -44,6 +44,40 @@ public class ControlPipeTests
             return Task.FromResult(true);
         }
 
+        /// <summary>The attempt ids this service holds; any other is refused in words, as the real service does.</summary>
+        public HashSet<string> Runs { get; } = ["01J0000000000000000000ABCD"];
+
+        public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken)
+        {
+            if (!Runs.Contains(attemptId))
+            {
+                throw new ControlRefusedException("That job is no longer running here.");
+            }
+
+            Calls.Add($"stopRun:{attemptId}:{force}");
+            return Task.FromResult(true);
+        }
+
+        public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken)
+        {
+            Calls.Add($"setGpuEnabled:{uuid}:{enabled}");
+            return Task.CompletedTask;
+        }
+
+        public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Record("runtimeDownload", role);
+
+        public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Record("runtimePause", role);
+
+        public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Record("runtimeResume", role);
+
+        public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Record("runtimeStop", role);
+
+        private Task Record(string call, string role)
+        {
+            Calls.Add($"{call}:{role}");
+            return Task.CompletedTask;
+        }
+
         public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
         {
             Calls.Add(apiBaseUrl is null ? $"pair:{code}:{machineName}" : $"pair:{code}:{machineName}@{apiBaseUrl}");
@@ -90,6 +124,25 @@ public class ControlPipeTests
     [InlineData("stopCurrentRun", CallerKind.Interactive, true, true)]
     [InlineData("runChecks", CallerKind.Interactive, true, true)]
     [InlineData("openLogs", CallerKind.Interactive, false, true)]
+    // the window's operations: anyone signed in at the machine, nobody else
+    [InlineData("stopRun", CallerKind.Other, true, false)]
+    [InlineData("stopRun", CallerKind.Interactive, true, true)]
+    [InlineData("stopRun", CallerKind.Administrator, true, true)]
+    [InlineData("setGpuEnabled", CallerKind.Other, true, false)]
+    [InlineData("setGpuEnabled", CallerKind.Interactive, true, true)]
+    [InlineData("setGpuEnabled", CallerKind.Administrator, true, true)]
+    [InlineData("runtimeDownload", CallerKind.Other, true, false)]
+    [InlineData("runtimeDownload", CallerKind.Interactive, true, true)]
+    [InlineData("runtimeDownload", CallerKind.Administrator, true, true)]
+    [InlineData("runtimePause", CallerKind.Other, true, false)]
+    [InlineData("runtimePause", CallerKind.Interactive, true, true)]
+    [InlineData("runtimePause", CallerKind.Administrator, true, true)]
+    [InlineData("runtimeResume", CallerKind.Other, true, false)]
+    [InlineData("runtimeResume", CallerKind.Interactive, true, true)]
+    [InlineData("runtimeResume", CallerKind.Administrator, true, true)]
+    [InlineData("runtimeStop", CallerKind.Other, true, false)]
+    [InlineData("runtimeStop", CallerKind.Interactive, true, true)]
+    [InlineData("runtimeStop", CallerKind.Administrator, true, true)]
     [InlineData("pair", CallerKind.Other, false, false)]
     [InlineData("pair", CallerKind.Interactive, false, true)]
     [InlineData("pair", CallerKind.Interactive, true, false)]   // a second person cannot move a paired machine to their account
@@ -217,6 +270,18 @@ public class ControlPipeTests
 
         public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
+        public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
         public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
         public Task UnpairAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
@@ -229,7 +294,7 @@ public class ControlPipeTests
     [Fact]
     public void Nothing_that_can_cross_the_pipe_has_a_place_for_a_secret()
     {
-        var types = new[] { typeof(StatusDto), typeof(GpuStatus), typeof(CurrentRunStatus), typeof(PreparingStatus), typeof(CheckResult), typeof(PairOutcome) };
+        var types = new[] { typeof(StatusDto), typeof(GpuStatus), typeof(CurrentRunStatus), typeof(PreparingStatus), typeof(RunStatus), typeof(RuntimeStatus), typeof(CheckResult), typeof(PairOutcome) };
         string[] forbidden = ["token", "credential", "secret", "password", "key", "link", "signature", "sas"];
         foreach (var type in types)
         {

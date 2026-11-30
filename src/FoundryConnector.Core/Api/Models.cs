@@ -11,8 +11,9 @@ public sealed record PairRequest(string Code, MachineInfo Machine);
 
 public sealed record PairResponse(string ConnectorId, string PoolId, Secret Credential, string ApiBaseUrl, string? WebUrl = null);
 
+/// <summary>One GPU as the machine reports it. <see cref="Disabled"/> is set (and written) only when the user turned the GPU off in the window or with <c>gpu.disabled</c>.</summary>
 public sealed record GpuInfo(
-    int Index, string Uuid, string Name, int VramMb, int FreeVramMb, string ComputeCapability, string Driver);
+    int Index, string Uuid, string Name, int VramMb, int FreeVramMb, string ComputeCapability, string Driver, bool? Disabled = null);
 
 public sealed record RunningRun(string JobId, string AttemptId, string ContainerState);
 
@@ -24,9 +25,14 @@ public sealed record Capabilities(
 public sealed record HeartbeatRequest(
     string ConnectorVersion, string Status, IReadOnlyList<RunningRun> Running, Preparing? Preparing, Capabilities Capabilities);
 
+/// <summary>One run this connector holds, as the heartbeat answer names it: the job's name and how far it is, for the window. All but the attempt id and kind may be absent.</summary>
+public sealed record RunInfo(
+    string AttemptId, string Kind, string? JobName = null, double? Percent = null, string? Stage = null, int? CurrentFrame = null,
+    int? TotalFrames = null);
+
 public sealed record HeartbeatResponse(
     string MinConnectorVersion, int PollSeconds, int HeartbeatSeconds, bool Revoked, string? Message,
-    IReadOnlyList<string> Kinds, IReadOnlyDictionary<string, string> Bundles);
+    IReadOnlyList<string> Kinds, IReadOnlyDictionary<string, string> Bundles, IReadOnlyList<RunInfo>? Runs = null);
 
 public sealed record FreeGpu(string Uuid, int FreeVramMb);
 

@@ -65,6 +65,38 @@ public sealed class FakePipeClient : IConnectorPipeClient
         return Task.FromResult(Status.CurrentRun is not null);
     }
 
+    /// <summary>What <see cref="StopRunAsync"/> answers.</summary>
+    public bool StopRunResult { get; set; } = true;
+
+    public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken)
+    {
+        Calls.Add($"stopRun:{attemptId}:{(force ? "force" : "stop")}");
+        Check();
+        return Task.FromResult(StopRunResult);
+    }
+
+    public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken)
+    {
+        Calls.Add($"gpu:{uuid}:{(enabled ? "on" : "off")}");
+        Check();
+        return Task.CompletedTask;
+    }
+
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Record($"runtimeDownload:{role}");
+
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Record($"runtimePause:{role}");
+
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Record($"runtimeResume:{role}");
+
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Record($"runtimeStop:{role}");
+
+    private Task Record(string call)
+    {
+        Calls.Add(call);
+        Check();
+        return Task.CompletedTask;
+    }
+
     public Task<PairOutcome> PairAsync(string code, string machineName, CancellationToken cancellationToken)
     {
         Calls.Add($"pair:{code}:{machineName}");

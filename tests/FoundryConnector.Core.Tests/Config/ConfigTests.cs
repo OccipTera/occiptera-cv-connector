@@ -55,7 +55,9 @@ public class JsonConfigStoreTests : IDisposable
         await _store.SaveAsync(config, CancellationToken.None);
         var back = await _store.LoadAsync(CancellationToken.None);
         // The lists are compared by content (a record compares its lists by reference).
-        Assert.Equal(config with { AllowedGpuUuids = [], Workloads = [] }, back with { AllowedGpuUuids = [], Workloads = [] });
+        Assert.Equal(
+            config with { AllowedGpuUuids = [], Workloads = [], DisabledGpuUuids = [] },
+            back with { AllowedGpuUuids = [], Workloads = [], DisabledGpuUuids = [] });
         Assert.Equal(["GPU-1", "GPU-2"], back.AllowedGpuUuids.ToArray());
         Assert.Equal(["tracking.run"], back.Workloads.ToArray());
     }

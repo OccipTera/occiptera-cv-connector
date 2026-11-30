@@ -24,20 +24,52 @@ public sealed class ControlAdapter(
     string logsFolder,
     ApiAddress address,
     bool development,
-    ILog? log = null) : IConnectorControl
+    ILog? log = null,
+    IClock? clock = null,
+    IRuntimeDownloads? downloads = null) : IConnectorControl
 {
+    /// <summary>What a window can show: more is cut, so an answer always fits the pipe's line (<see cref="PipeJson.MaxLineBytes"/>).</summary>
+    public const int MaxRuns = 8;
+
+    public const int MaxGpus = 16;
+
+    public const int MaxRuntimes = 8;
+
+    public const int MaxNameLength = 80;
+
+    private const int MaxWordLength = 64;
+
+    private const int EnvelopeBytes = 1024;
+
+    /// <summary>The longest names and words, tried in turn until the encoded status fits the pipe line.</summary>
+    private static readonly (int Names, int Words)[] Budgets = [(MaxNameLength, MaxWordLength), (40, 32), (20, 16), (8, 8), (2, 2)];
+
+    public const string RuntimesNotAvailable = "Runtime downloads are not available in this version.";
+
+    public const string RunNotHeld = "That job is no longer running here.";
+
+    public const string GpuNotHere = "That GPU is not on this computer.";
+
+    private DateTimeOffset Now => clock?.UtcNow ?? DateTimeOffset.UtcNow;
+
     public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var gpus = await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = loop.Snapshot;
+        var runs = (snapshot.Runs ?? []).Take(MaxRuns).ToList();
+        var now = Now;
+        downloads?.RefreshIfStale();
+        var runtimes = (downloads?.GetStatuses() ?? [])
+            .Take(MaxRuntimes)
+            .ToList();
         var credential = await secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
         var paired = credential is not null && !credential.Value.IsEmpty;
 
         // The loop's snapshot says NotPaired until its first tick; a paired machine that has not ticked yet is simply idle.
         var state = snapshot.State == LoopState.NotPaired && paired ? LoopState.Idle : snapshot.State;
 
-        return new StatusDto(
+        StatusDto Build(int names, int words) => new StatusDto(
             State: state switch
             {
                 LoopState.NotPaired => ConnectorState.NotPaired,
@@ -47,29 +79,78 @@ public sealed class ControlAdapter(
                 LoopState.Paused => ConnectorState.Paused,
                 _ => ConnectorState.NeedsAttention,
             },
-            MachineName: config.MachineName,
-            AccountName: paired ? config.MachineName : null,
+            MachineName: Cut(config.MachineName, names) ?? string.Empty,
+            AccountName: paired ? Cut(config.MachineName, names) : null,
             Paired: paired,
-            Paused: config.Paused,
-            PausedUntil: null,
-            Gpus: gpus.Select(g => new GpuStatus(g.Name, g.VramMb, g.FreeVramMb, string.IsNullOrWhiteSpace(g.Driver) ? null : g.Driver)).ToList(),
-            CurrentRun: snapshot.CurrentRun is { } run ? new CurrentRunStatus(run.JobId, run.Kind, 0) : null,
-            Preparing: null,
-            Attention: snapshot.LastError,
+            Paused: config.IsPausedAt(now),
+            PausedUntil: config.IsPausedAt(now) ? config.PausedUntil : null,
+            Gpus: gpus.Take(MaxGpus)
+                .Select(g => new GpuStatus(
+                    Cut(g.Name, names) ?? string.Empty,
+                    g.VramMb,
+                    g.FreeVramMb,
+                    string.IsNullOrWhiteSpace(g.Driver) ? null : Cut(g.Driver, words),
+                    g.Uuid,
+                    !config.IsGpuDisabled(g.Uuid),
+                    Cut(runs.FirstOrDefault(r => r.GpuUuids.Any(u => string.Equals(u, g.Uuid, StringComparison.OrdinalIgnoreCase)))?.Kind, words)))
+                .ToList(),
+            CurrentRun: runs.FirstOrDefault() is { } first
+                ? new CurrentRunStatus(Cut(first.JobName, names) ?? Cut(first.Kind, words) ?? string.Empty, Cut(first.Kind, words) ?? string.Empty, Percent(first.Percent) ?? 0)
+                : null,
+            Preparing: downloads?.GetActivePreparing(),
+            Attention: Cut(snapshot.LastError, names * 2),
             ConnectorVersion: version,
-            WebUrl: config.WebUrl);
+            WebUrl: config.WebUrl,
+            Runs: runs.Select(r => new RunStatus(
+                    r.AttemptId,
+                    Cut(r.Kind, words) ?? string.Empty,
+                    Cut(r.JobName, names),
+                    Percent(r.Percent),
+                    Cut(r.Stage, words),
+                    r.CurrentFrame,
+                    r.TotalFrames,
+                    r.Stopping ? RunPhase.Stopping : r.Started ? RunPhase.Running : RunPhase.Preparing,
+                    r.StartedAt))
+                .ToList(),
+            Runtimes: runtimes
+                .Select(r => r with { Role = Cut(r.Role, words) ?? string.Empty, Version = Cut(r.Version, words) ?? string.Empty, Problem = Cut(r.Problem, words * 2), WaitingJobKind = Cut(r.WaitingJobKind, words) })
+                .ToList());
+
+        // The answer must fit the pipe's line in encoded bytes, not characters (a name of non-ASCII letters is several bytes each, and more once escaped): when the worst case would not, every free text is cut shorter until it does.
+        foreach (var (names, words) in Budgets)
+        {
+            var status = Build(names, words);
+            if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(status, PipeJson.Options).Length <= PipeJson.MaxLineBytes - EnvelopeBytes)
+            {
+                return status;
+            }
+        }
+
+        return Build(0, 0);
     }
+
+    private static string? Cut(string? text, int length) =>
+        text is null ? null : text.Length <= length ? text : text[..length];
+
+    private static double? Percent(double? value) =>
+        value is { } v && double.IsFinite(v) ? Math.Clamp(v, 0, 100) : null;
 
     public async Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        await configStore.SaveAsync(config with { Paused = true }, cancellationToken).ConfigureAwait(false);
+        if (until is { } end && end <= Now)
+        {
+            throw new ControlRefusedException("That time has already passed.");
+        }
+
+        // The pause's end is kept: the loop resumes by itself when it passes.
+        await configStore.SaveAsync(config with { Paused = true, PausedUntil = until }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ResumeAsync(CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        await configStore.SaveAsync(config with { Paused = false }, cancellationToken).ConfigureAwait(false);
+        await configStore.SaveAsync(config with { Paused = false, PausedUntil = null }, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken)
@@ -78,6 +159,44 @@ public sealed class ControlAdapter(
         loop.StopCurrentRun();
         return Task.FromResult(running);
     }
+
+    public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken)
+    {
+        // The loop knows its runs: an attempt it does not hold is refused in words, and nothing is stopped.
+        if (!loop.StopRun(attemptId, force))
+        {
+            throw new ControlRefusedException(RunNotHeld);
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public async Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken)
+    {
+        var gpus = await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
+        var gpu = gpus.FirstOrDefault(g => string.Equals(g.Uuid, uuid, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ControlRefusedException(GpuNotHere);
+
+        var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var others = config.DisabledGpuUuids.Where(u => !string.Equals(u, gpu.Uuid, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!enabled)
+        {
+            others.Add(gpu.Uuid);
+        }
+
+        await configStore.SaveAsync(config with { DisabledGpuUuids = others }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.DownloadAsync(role, cancellationToken);
+
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.PauseAsync(role, cancellationToken);
+
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.ResumeAsync(role, cancellationToken);
+
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => downloads is null ? NotAvailable() : downloads.StopAsync(role, cancellationToken);
+
+    /// <summary>The answer of a service started without a download manager: a refusal in words.</summary>
+    private static Task NotAvailable() => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
 
     public async Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {
