@@ -73,7 +73,14 @@ public sealed class JsonConfigStore(IPaths paths) : IConfigStore
                 ? proxy.GetValue<string>()
                 : defaults.Proxy,
             Runtime: StringProperty(root, "runtime", defaults.Runtime),
-            WebUrl: WebAddress.OrNull(root["webUrl"] is JsonNode web && web.GetValueKind() == JsonValueKind.String ? web.GetValue<string>() : null));
+            WebUrl: WebAddress.OrNull(root["webUrl"] is JsonNode web && web.GetValueKind() == JsonValueKind.String ? web.GetValue<string>() : null))
+        {
+            DisabledGpuUuids = StringListProperty(root, "disabledGpuUuids", defaults.DisabledGpuUuids),
+            PausedUntil = root["pausedUntil"] is JsonNode until && until.GetValueKind() == JsonValueKind.String
+                && DateTimeOffset.TryParse(until.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                    ? parsed
+                    : null,
+        };
     }
 
     public async Task SaveAsync(ConnectorConfig config, CancellationToken cancellationToken)
@@ -122,6 +129,8 @@ public sealed class JsonConfigStore(IPaths paths) : IConfigStore
         root["proxy"] = config.Proxy;
         root["runtime"] = config.Runtime;
         root["webUrl"] = config.WebUrl;
+        root["disabledGpuUuids"] = new JsonArray(config.DisabledGpuUuids.Select(u => (JsonNode)u).ToArray());
+        root["pausedUntil"] = config.PausedUntil?.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
         var directory = Path.GetDirectoryName(FilePath)!;
         Directory.CreateDirectory(directory);

@@ -24,13 +24,33 @@ public sealed class ControlAdapter(
     string logsFolder,
     ApiAddress address,
     bool development,
-    ILog? log = null) : IConnectorControl
+    ILog? log = null,
+    IClock? clock = null) : IConnectorControl
 {
+    /// <summary>What a window can show: more is cut, so an answer always fits the pipe's line (<see cref="PipeJson.MaxLineBytes"/>).</summary>
+    public const int MaxRuns = 8;
+
+    public const int MaxGpus = 16;
+
+    public const int MaxNameLength = 80;
+
+    private const int MaxWordLength = 64;
+
+    public const string RuntimesNotAvailable = "Runtime downloads are not available in this version.";
+
+    public const string RunNotHeld = "That job is no longer running here.";
+
+    public const string GpuNotHere = "That GPU is not on this computer.";
+
+    private DateTimeOffset Now => clock?.UtcNow ?? DateTimeOffset.UtcNow;
+
     public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var gpus = await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = loop.Snapshot;
+        var runs = (snapshot.Runs ?? []).Take(MaxRuns).ToList();
+        var now = Now;
         var credential = await secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
         var paired = credential is not null && !credential.Value.IsEmpty;
 
@@ -50,26 +70,61 @@ public sealed class ControlAdapter(
             MachineName: config.MachineName,
             AccountName: paired ? config.MachineName : null,
             Paired: paired,
-            Paused: config.Paused,
-            PausedUntil: null,
-            Gpus: gpus.Select(g => new GpuStatus(g.Name, g.VramMb, g.FreeVramMb, string.IsNullOrWhiteSpace(g.Driver) ? null : g.Driver)).ToList(),
-            CurrentRun: snapshot.CurrentRun is { } run ? new CurrentRunStatus(run.JobId, run.Kind, 0) : null,
+            Paused: config.IsPausedAt(now),
+            PausedUntil: config.IsPausedAt(now) ? config.PausedUntil : null,
+            Gpus: gpus.Take(MaxGpus)
+                .Select(g => new GpuStatus(
+                    Cut(g.Name, MaxNameLength) ?? string.Empty,
+                    g.VramMb,
+                    g.FreeVramMb,
+                    string.IsNullOrWhiteSpace(g.Driver) ? null : Cut(g.Driver, MaxWordLength),
+                    g.Uuid,
+                    !config.IsGpuDisabled(g.Uuid),
+                    Cut(runs.FirstOrDefault(r => r.GpuUuids.Any(u => string.Equals(u, g.Uuid, StringComparison.OrdinalIgnoreCase)))?.Kind, MaxWordLength)))
+                .ToList(),
+            CurrentRun: runs.FirstOrDefault() is { } first
+                ? new CurrentRunStatus(Cut(first.JobName, MaxNameLength) ?? Cut(first.Kind, MaxWordLength) ?? string.Empty, Cut(first.Kind, MaxWordLength) ?? string.Empty, Percent(first.Percent) ?? 0)
+                : null,
             Preparing: null,
             Attention: snapshot.LastError,
             ConnectorVersion: version,
-            WebUrl: config.WebUrl);
+            WebUrl: config.WebUrl,
+            Runs: runs.Select(r => new RunStatus(
+                    r.AttemptId,
+                    Cut(r.Kind, MaxWordLength) ?? string.Empty,
+                    Cut(r.JobName, MaxNameLength),
+                    Percent(r.Percent),
+                    Cut(r.Stage, MaxWordLength),
+                    r.CurrentFrame,
+                    r.TotalFrames,
+                    r.Stopping ? RunPhase.Stopping : r.Started ? RunPhase.Running : RunPhase.Preparing,
+                    r.StartedAt))
+                .ToList(),
+            Runtimes: []);
     }
+
+    private static string? Cut(string? text, int length) =>
+        text is null ? null : text.Length <= length ? text : text[..length];
+
+    private static double? Percent(double? value) =>
+        value is { } v && double.IsFinite(v) ? Math.Clamp(v, 0, 100) : null;
 
     public async Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        await configStore.SaveAsync(config with { Paused = true }, cancellationToken).ConfigureAwait(false);
+        if (until is { } end && end <= Now)
+        {
+            throw new ControlRefusedException("That time has already passed.");
+        }
+
+        // The pause's end is kept: the loop resumes by itself when it passes.
+        await configStore.SaveAsync(config with { Paused = true, PausedUntil = until }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ResumeAsync(CancellationToken cancellationToken)
     {
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        await configStore.SaveAsync(config with { Paused = false }, cancellationToken).ConfigureAwait(false);
+        await configStore.SaveAsync(config with { Paused = false, PausedUntil = null }, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> StopCurrentRunAsync(CancellationToken cancellationToken)
@@ -78,6 +133,42 @@ public sealed class ControlAdapter(
         loop.StopCurrentRun();
         return Task.FromResult(running);
     }
+
+    public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken)
+    {
+        // The loop knows its runs: an attempt it does not hold is refused in words, and nothing is stopped.
+        if (!loop.StopRun(attemptId, force))
+        {
+            throw new ControlRefusedException(RunNotHeld);
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public async Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken)
+    {
+        var gpus = await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
+        var gpu = gpus.FirstOrDefault(g => string.Equals(g.Uuid, uuid, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ControlRefusedException(GpuNotHere);
+
+        var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var others = config.DisabledGpuUuids.Where(u => !string.Equals(u, gpu.Uuid, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!enabled)
+        {
+            others.Add(gpu.Uuid);
+        }
+
+        await configStore.SaveAsync(config with { DisabledGpuUuids = others }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The download manager is the next sub-task; until then the four operations answer in words and change nothing.
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
+
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Task.FromException(new ControlRefusedException(RuntimesNotAvailable));
 
     public async Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {

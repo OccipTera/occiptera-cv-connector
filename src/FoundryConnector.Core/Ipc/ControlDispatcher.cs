@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FoundryConnector.Ipc;
 
@@ -12,6 +13,11 @@ public sealed class ControlDispatcher(IConnectorControl control)
     private const int MaxCodeLength = 32;
     private const int MaxNameLength = 60;
     private const int MaxApiUrlLength = 512;
+
+    private static readonly TimeSpan PatternLimit = TimeSpan.FromMilliseconds(50);
+    private static readonly Regex AttemptIdShape = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant, PatternLimit);
+    private static readonly Regex GpuUuidShape = new("^GPU-[0-9a-fA-F-]{36}$", RegexOptions.CultureInvariant, PatternLimit);
+    private static readonly Regex RoleShape = new("^[a-z0-9-]{1,32}$", RegexOptions.CultureInvariant, PatternLimit);
 
     public async Task<string> HandleAsync(string requestLine, CallerKind caller, CancellationToken cancellationToken)
     {
@@ -49,6 +55,10 @@ public sealed class ControlDispatcher(IConnectorControl control)
         {
             return await RunAsync(request, cancellationToken).ConfigureAwait(false);
         }
+        catch (ControlRefusedException ex)
+        {
+            return Refuse(ex.Message);
+        }
         catch (ArgumentException)
         {
             return Refuse("The request is not understood.");
@@ -73,6 +83,34 @@ public sealed class ControlDispatcher(IConnectorControl control)
                 return Ok(null);
             case Operations.StopCurrentRun:
                 return Ok(new { stopped = await control.StopCurrentRunAsync(ct).ConfigureAwait(false) });
+            case Operations.StopRun:
+            {
+                // Shape first, then the service checks the run against what it holds; nothing is stopped before both pass.
+                var attemptId = ReadPattern(request.Args, "attemptId", AttemptIdShape);
+                var force = ReadOptionalBool(request.Args, "force") ?? false;
+                return Ok(new { stopped = await control.StopRunAsync(attemptId, force, ct).ConfigureAwait(false) });
+            }
+
+            case Operations.SetGpuEnabled:
+            {
+                var uuid = ReadPattern(request.Args, "uuid", GpuUuidShape);
+                var enabled = ReadOptionalBool(request.Args, "enabled") ?? throw new ArgumentException("enabled is missing");
+                await control.SetGpuEnabledAsync(uuid, enabled, ct).ConfigureAwait(false);
+                return Ok(null);
+            }
+
+            case Operations.RuntimeDownload:
+                await control.RuntimeDownloadAsync(ReadPattern(request.Args, "role", RoleShape), ct).ConfigureAwait(false);
+                return Ok(null);
+            case Operations.RuntimePause:
+                await control.RuntimePauseAsync(ReadPattern(request.Args, "role", RoleShape), ct).ConfigureAwait(false);
+                return Ok(null);
+            case Operations.RuntimeResume:
+                await control.RuntimeResumeAsync(ReadPattern(request.Args, "role", RoleShape), ct).ConfigureAwait(false);
+                return Ok(null);
+            case Operations.RuntimeStop:
+                await control.RuntimeStopAsync(ReadPattern(request.Args, "role", RoleShape), ct).ConfigureAwait(false);
+                return Ok(null);
             case Operations.Pair:
             {
                 var (code, name) = (ReadText(request.Args, "code", MaxCodeLength), ReadText(request.Args, "name", MaxNameLength));
@@ -104,6 +142,43 @@ public sealed class ControlDispatcher(IConnectorControl control)
         }
 
         throw new ArgumentException($"{name} is missing or not valid");
+    }
+
+    private static string ReadPattern(JsonElement? args, string name, Regex shape)
+    {
+        if (args is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+        {
+            var text = value.GetString() ?? string.Empty;
+            try
+            {
+                if (shape.IsMatch(text))
+                {
+                    return text;
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // A pattern that cannot be matched in time is a request that is not valid.
+            }
+        }
+
+        throw new ArgumentException($"{name} is missing or not valid");
+    }
+
+    /// <summary>A true or false argument that may be absent (null or missing); present, it must be a JSON boolean, never a word or a number.</summary>
+    private static bool? ReadOptionalBool(JsonElement? args, string name)
+    {
+        if (args is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
+        {
+            if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                return value.GetBoolean();
+            }
+
+            throw new ArgumentException($"{name} is not true or false");
+        }
+
+        return null;
     }
 
     /// <summary>A text argument that may be absent (null or missing); present, it must be valid, never silently ignored.</summary>

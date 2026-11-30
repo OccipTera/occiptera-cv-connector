@@ -810,4 +810,268 @@ public class WorkLoopTests : IDisposable
         _cts.Cancel();
         await CompleteAsync(done);
     }
+
+    // ----- the connector window's needs (design 25): GPUs turned off, per-run stop, a pause with an end, names and progress -----
+
+    private const string SecondAttempt = "01J0000000000000000000FGHI";
+
+    private static Assignment SecondRun() =>
+        Assignment(a => a with
+        {
+            JobId = "1003", AttemptId = SecondAttempt, GpuUuids = ["GPU-2"],
+            Env = new Dictionary<string, string>
+            {
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
+                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = SecondAttempt,
+                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+            },
+        });
+
+    /// <summary>Two machines' worth of work on one: two GPUs, two slots, both runs started.</summary>
+    private async Task<Task> StartTwoRunsAsync()
+    {
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(1, "GPU-2", 24576, 20000));
+        _configStore.Config = _configStore.Config with { Concurrency = 2 };
+        _api.Assignments.Enqueue(Assignment());
+        _api.Assignments.Enqueue(SecondRun());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 2);
+        return done;
+    }
+
+    [Fact]
+    public async Task A_gpu_turned_off_is_never_in_an_offer()
+    {
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(1, "GPU-2", 24576, 20000));
+        _configStore.Config = _configStore.Config with { DisabledGpuUuids = ["gpu-1"] }; // the match ignores case
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.All(_api.Offers, o => Assert.Equal(["GPU-2"], o.FreeGpus.Select(g => g.Uuid)));
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task An_assignment_that_names_a_gpu_turned_off_is_released_and_never_started()
+    {
+        _configStore.Config = _configStore.Config with { DisabledGpuUuids = ["GPU-1"] };
+        _api.Assignments.Enqueue(Assignment()); // names GPU-1
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        Assert.Equal(ReleaseReasons.GpuUnavailable, ((ReleaseRequest)_api.Calls.Single(c => c.Name == "release").Argument!).Reason);
+        Assert.Empty(_runtime.Started);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_gpu_turned_off_while_the_runtime_downloads_releases_the_run_as_gpu_unavailable()
+    {
+        var download = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _runtime.HangEnsure = download.Task;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.EnsureCalls.Count >= 1);
+
+        // The GPU still has all its memory free: only the user's setting changed.
+        _configStore.Config = _configStore.Config with { DisabledGpuUuids = ["GPU-1"] };
+        download.SetResult();
+        await WaitUntilAsync(() => _api.Releases.Count >= 1);
+        Assert.Equal(ReleaseReasons.GpuUnavailable, ((ReleaseRequest)_api.Calls.Single(c => c.Name == "release").Argument!).Reason);
+        Assert.Empty(_runtime.Started);
+        Assert.Empty(_loop.Snapshot.Runs!);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_heartbeat_marks_a_gpu_turned_off_as_disabled_and_the_others_as_nothing()
+    {
+        _probe.Gpus.Add(FakeGpuProbe.Gpu(1, "GPU-2", 24576, 20000));
+        _configStore.Config = _configStore.Config with { DisabledGpuUuids = ["GPU-2"] };
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 1);
+        var gpus = _api.Heartbeats[0].Capabilities.Gpus;
+        Assert.Null(gpus.Single(g => g.Uuid == "GPU-1").Disabled);
+        Assert.True(gpus.Single(g => g.Uuid == "GPU-2").Disabled);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task Stopping_one_run_stops_only_that_run()
+    {
+        var done = await StartTwoRunsAsync();
+        Assert.True(_loop.StopRun(Assignment().AttemptId, force: false));
+
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        var runs = _loop.Snapshot.Runs!;
+        Assert.True(runs.Single(r => r.AttemptId == Assignment().AttemptId).Stopping);
+        Assert.False(runs.Single(r => r.AttemptId == SecondAttempt).Stopping);
+        Assert.False(_runtime.Processes[1].KillTreeCalled);
+        Assert.False(_runtime.Processes[1].Disposed);
+
+        // The run that was stopped leaves when its worker does; the other goes on.
+        _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "stopped"));
+        await WaitUntilAsync(() => _loop.Snapshot.Runs!.Count == 1);
+        Assert.Equal(SecondAttempt, _loop.Snapshot.Runs![0].AttemptId);
+        Assert.Single(_api.Stopped);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task Stopping_a_run_the_loop_does_not_hold_does_nothing()
+    {
+        var done = await StartTwoRunsAsync();
+        Assert.False(_loop.StopRun("01J00000000000000000000NONE", force: true));
+        Assert.Empty(_api.Stopped);
+        Assert.All(_runtime.Processes, p => Assert.False(p.KillTreeCalled));
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_force_stop_reports_user_stopped_and_kills_the_tree_at_once_without_waiting_out_the_grace()
+    {
+        var done = await StartTwoRunsAsync();
+        Assert.True(_loop.StopRun(Assignment().AttemptId, force: true));
+
+        // No clock is moved: the grace (60 s) is not waited for.
+        await WaitUntilAsync(() => _runtime.Processes[0].Disposed);
+        Assert.True(_runtime.Processes[0].KillTreeCalled);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        Assert.False(_runtime.Processes[1].KillTreeCalled);
+        Assert.Equal(SecondAttempt, _loop.Snapshot.Runs!.Single().AttemptId);
+        _cts.Cancel();
+        await CompleteAsync(done);
+        Assert.Single(_api.Stopped, s => s.Reason == StopReasons.UserStopped);
+    }
+
+    [Fact]
+    public async Task A_force_stop_pressed_while_the_grace_runs_ends_the_wait_and_reports_nothing_twice()
+    {
+        var done = await StartTwoRunsAsync();
+        _loop.StopRun(Assignment().AttemptId, force: false);
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.False(_runtime.Processes[0].KillTreeCalled);
+
+        _loop.StopRun(Assignment().AttemptId, force: true);
+        await WaitUntilAsync(() => _runtime.Processes[0].KillTreeCalled);
+        await WaitUntilAsync(() => _runtime.Processes[0].Disposed);
+        Assert.Single(_api.Stopped);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_force_stop_of_a_run_still_fetching_its_runtime_is_settled_as_a_stop()
+    {
+        _runtime.HangEnsure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.EnsureCalls.Count >= 1);
+        Assert.False(_loop.Snapshot.Runs!.Single().Started);
+
+        Assert.True(_loop.StopRun(Assignment().AttemptId, force: true));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        Assert.Empty(_runtime.Started);
+        Assert.Empty(_api.Releases);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_stop_all_the_tray_has_stops_every_run_without_force()
+    {
+        var done = await StartTwoRunsAsync();
+        _loop.StopCurrentRun();
+        await WaitUntilAsync(() => _api.Stopped.Count >= 2);
+        Assert.All(_api.Stopped, s => Assert.Equal(StopReasons.UserStopped, s.Reason));
+        Assert.All(_runtime.Processes, p => Assert.False(p.KillTreeCalled));
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_pause_with_an_end_takes_work_again_by_itself_once_the_time_has_passed()
+    {
+        var now = _clock.UtcNow;
+        _configStore.Config = _configStore.Config with { Paused = true, PausedUntil = now.AddMinutes(10) };
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 2);
+        Assert.Empty(_api.Offers);
+        Assert.Equal(LoopState.Paused, _loop.Snapshot.State);
+
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        await WaitUntilAsync(() => _api.Offers.Count >= 1);
+        Assert.False(_configStore.Config.Paused);
+        Assert.Null(_configStore.Config.PausedUntil);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task A_pause_without_an_end_stays_until_it_is_resumed()
+    {
+        _configStore.Config = _configStore.Config with { Paused = true };
+        var done = RunLoop();
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 1);
+        _clock.Advance(TimeSpan.FromDays(2));
+        await WaitUntilAsync(() => _api.Heartbeats.Count >= 3);
+        Assert.Empty(_api.Offers);
+        Assert.True(_configStore.Config.Paused);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task The_heartbeat_names_the_runs_and_their_progress_for_the_window_and_follows_the_server_answer()
+    {
+        _api.HeartbeatAnswer = _ => new HeartbeatResponse(
+            "0.1.0", 25, 30, false, null, ["tracking.run"], new Dictionary<string, string> { ["tracking"] = "1.0.0" },
+            [new RunInfo(Assignment().AttemptId, "tracking.run", "Hive entrance", 62.5, "tracking", 1250, 2000)]);
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        await WaitUntilAsync(() => _loop.Snapshot.Runs!.Single().JobName is not null);
+
+        var run = _loop.Snapshot.Runs!.Single();
+        Assert.Equal("Hive entrance", run.JobName);
+        Assert.Equal(62.5, run.Percent);
+        Assert.Equal("tracking", run.Stage);
+        Assert.Equal((1250, 2000), (run.CurrentFrame, run.TotalFrames));
+        Assert.True(run.Started);
+        Assert.Equal(["GPU-1"], run.GpuUuids);
+        Assert.Equal(Assignment().AttemptId, _loop.Snapshot.CurrentRun!.AttemptId);
+
+        // The server stops naming it (an API without the field, or the run ended there): the window falls back to the kind word.
+        _api.HeartbeatAnswer = _ => new HeartbeatResponse("0.1.0", 25, 30, false, null, ["tracking.run"], new Dictionary<string, string> { ["tracking"] = "1.0.0" });
+        var before = _api.Heartbeats.Count;
+        await WaitUntilAsync(() => _api.Heartbeats.Count > before + 0 && _loop.Snapshot.Runs!.Single().JobName is null);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task While_a_run_is_active_the_heartbeat_comes_at_least_every_ten_seconds()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        var before = _api.Heartbeats.Count;
+
+        // The server asked for 30 s; with a run active the interval is 10 s.
+        for (var i = 0; i < 3; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(11));
+            await WaitUntilAsync(() => _api.Heartbeats.Count > before + i);
+        }
+
+        Assert.True(_api.Heartbeats.Count >= before + 3);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
 }

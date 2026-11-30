@@ -37,6 +37,32 @@ public sealed class FakeControl : IConnectorControl
         return Task.FromResult(Status.CurrentRun is not null);
     }
 
+    public Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken)
+    {
+        Calls.Add($"stopRun:{attemptId}:{force}");
+        return Task.FromResult(true);
+    }
+
+    public Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken)
+    {
+        Calls.Add($"setGpuEnabled:{uuid}:{enabled}");
+        return Task.CompletedTask;
+    }
+
+    public Task RuntimeDownloadAsync(string role, CancellationToken cancellationToken) => Record("runtimeDownload", role);
+
+    public Task RuntimePauseAsync(string role, CancellationToken cancellationToken) => Record("runtimePause", role);
+
+    public Task RuntimeResumeAsync(string role, CancellationToken cancellationToken) => Record("runtimeResume", role);
+
+    public Task RuntimeStopAsync(string role, CancellationToken cancellationToken) => Record("runtimeStop", role);
+
+    private Task Record(string call, string role)
+    {
+        Calls.Add($"{call}:{role}");
+        return Task.CompletedTask;
+    }
+
     public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken)
     {
         Calls.Add($"pair:{code}:{machineName}");

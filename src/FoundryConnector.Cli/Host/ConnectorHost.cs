@@ -137,7 +137,9 @@ public sealed class ConnectorHost : IAsyncDisposable
         var address = new ApiAddress(new Uri(url));
         var api = new ConnectorApiClient(address, http, secrets, clock);
 
-        var probe = new NvidiaSmiProbe(new ProcessCommandRunner());
+        // One cached probe is shared by the loop and the control pipe: a window asking for the status every second must not start nvidia-smi each time.
+        var rawProbe = new NvidiaSmiProbe(new ProcessCommandRunner());
+        var probe = new CachedGpuProbe(rawProbe, clock);
         var sandbox = new ProcessSandbox();
         var platform = PlatformName();
         IReadOnlyList<string> roles = ["tracking", "training"];
@@ -156,7 +158,7 @@ public sealed class ConnectorHost : IAsyncDisposable
         };
 
         var doctor = new DoctorRunner(
-            probe,
+            rawProbe,
             api,
             secrets,
             configStore,
@@ -169,7 +171,7 @@ public sealed class ConnectorHost : IAsyncDisposable
             },
             selfTest: null);
 
-        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development, log);
+        var control = new ControlAdapter(loop, api, configStore, secrets, probe, version, doctor, paths.Logs, address, options.Development, log, clock);
         var callerResolver = CreateCallerResolver();
 
         if (options.Development)

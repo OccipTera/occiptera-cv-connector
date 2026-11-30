@@ -80,6 +80,7 @@ public sealed class ConfigCommand : Command
     private static string? SettingValue(string key, ConnectorConfig config) => key switch
     {
         "gpu.allow" => string.Join(", ", config.AllowedGpuUuids),
+        "gpu.disabled" => string.Join(", ", config.DisabledGpuUuids),
         "gpu.minFreeVramMb" => config.MinFreeVramMb.ToString(),
         "workloads" => string.Join(", ", config.Workloads),
         "concurrency" => config.Concurrency.ToString(),
