@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\FoundryConnector.Core\FoundryConnector.Core.csproj" />
     <ProjectReference Include="..\FoundryConnector.Platform\FoundryConnector.Platform.csproj" />
+    <ProjectReference Include="..\FoundryConnector.Presentation\FoundryConnector.Presentation.csproj" />
   </ItemGroup>
 </Project>
