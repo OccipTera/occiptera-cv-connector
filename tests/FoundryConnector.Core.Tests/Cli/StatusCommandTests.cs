@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FoundryConnector.Cli;
 using FoundryConnector.Ipc;
@@ -114,6 +115,165 @@ public sealed class StatusCommandTests : IDisposable
 
         Assert.Equal(ExitCodes.ServiceNotRunning, code);
         Assert.Contains(PipeClient.NotRunningMessage, _streams.ErrText);
+    }
+
+    [Fact]
+    public async Task Status_says_when_a_gpu_is_turned_off()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null,
+            [new GpuStatus("GeForce RTX 3090", 24576, 24576, Enabled: false)],
+            null, null, null, "0.1.0");
+
+        await Dispatch("status");
+
+        Assert.Contains("GPU: GeForce RTX 3090, 24576 of 24576 MB free - turned off", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_says_who_is_using_a_gpu()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null,
+            [new GpuStatus("GeForce RTX 3090", 24576, 21000, InUseBy: "tracking")],
+            null, null, null, "0.1.0");
+
+        await Dispatch("status");
+
+        Assert.Contains("GPU: GeForce RTX 3090, 21000 of 24576 MB free - in use by tracking", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_the_pause_end_in_local_time()
+    {
+        var until = DateTimeOffset.Now.AddHours(2);
+        var expected = TimeZoneInfo.ConvertTime(until, TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture);
+        _control.Status = new StatusDto(
+            ConnectorState.Paused, "Desk PC", "Desk PC", true, true, until, [], null, null, null, "0.1.0");
+
+        await Dispatch("status");
+
+        Assert.Contains($"Paused until {expected}", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_run_with_percent_and_frames()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runs: [new RunStatus("a1", "tracking", "Hive entrance, morning", 41.4, "tracking frames", 412, 1000, RunPhase.Running, DateTimeOffset.Now)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Run  tracking \"Hive entrance, morning\" - 41% (tracking frames 412 of 1000)", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_falls_back_to_the_attempt_id_when_the_job_has_no_name()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runs: [new RunStatus("a1", "tracking", null, null, null, null, null, RunPhase.Running, DateTimeOffset.Now)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Run  tracking \"a1\"", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_says_when_a_run_is_stopping()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runs: [new RunStatus("a1", "tracking", "Job", 10.0, null, null, null, RunPhase.Stopping, DateTimeOffset.Now)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Run  tracking \"Job\" - 10% - stopping", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_says_when_a_run_is_preparing()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runs: [new RunStatus("a1", "training", "Job", null, null, null, null, RunPhase.Preparing, DateTimeOffset.Now)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Run  training \"Job\" - preparing", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_downloading_runtime_with_gb_progress()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Busy, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runtimes: [new RuntimeStatus("training", "1.2.0", RuntimePhase.Downloading, 214748365, 536870912, 322122547, 10485760, "training", null)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Runtime  training 1.2.0 - downloading 0.2 of 0.5 GB", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_ready_runtime()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runtimes: [new RuntimeStatus("tracking", "1.0.0", RuntimePhase.Ready, 1073741824, 1073741824, 0, 0, null, null)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Runtime  tracking 1.0.0 - ready", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_missing_runtime_with_its_size()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runtimes: [new RuntimeStatus("training", "1.2.0", RuntimePhase.Missing, 0, 5368709120, 5368709120, 0, "training", null)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Runtime  training 1.2.0 - not downloaded (5.0 GB)", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_paused_runtime_with_its_progress()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runtimes: [new RuntimeStatus("training", "1.2.0", RuntimePhase.Paused, 214748365, 536870912, 322122547, 0, "training", null)]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Runtime  training 1.2.0 - paused at 0.2 of 0.5 GB", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_a_failed_runtime_with_its_problem()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.NeedsAttention, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0",
+            Runtimes: [new RuntimeStatus("training", "1.2.0", RuntimePhase.Failed, 0, 536870912, 536870912, 0, "training", "the download was refused")]);
+
+        await Dispatch("status");
+
+        Assert.Contains("Runtime  training 1.2.0 - failed: the download was refused", _streams.OutText);
+    }
+
+    [Fact]
+    public async Task Status_prints_no_run_or_runtime_lines_when_the_lists_are_null()
+    {
+        _control.Status = new StatusDto(
+            ConnectorState.Idle, "Desk PC", "Desk PC", true, false, null, [], null, null, null, "0.1.0");
+
+        await Dispatch("status");
+
+        Assert.DoesNotContain("Run ", _streams.OutText);
+        Assert.DoesNotContain("Runtime ", _streams.OutText);
     }
 
     [Fact]
