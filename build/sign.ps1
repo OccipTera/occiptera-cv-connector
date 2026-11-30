@@ -43,11 +43,15 @@ if ($VerifyOnly) {
     return
 }
 
+$importArgs = @{ FilePath = $pfx; CertStoreLocation = "Cert:\CurrentUser\My" }
+if ($env:FOUNDRY_SIGN_PFX_PASSWORD) { $importArgs.Password = ConvertTo-SecureString $env:FOUNDRY_SIGN_PFX_PASSWORD -AsPlainText -Force }
+$thumbprint = (Import-PfxCertificate @importArgs).Thumbprint
+
 foreach ($file in $Path) {
     if (-not (Test-Path -LiteralPath $file)) { throw "cannot sign ${file}: it does not exist" }
     Write-Host "Signing $file (timestamp $timestamp)"
-    $signArgs = @("sign", "/f", $pfx, "/fd", "SHA256", "/tr", $timestamp, "/td", "SHA256")
-    if ($env:FOUNDRY_SIGN_PFX_PASSWORD) { $signArgs += @("/p", $env:FOUNDRY_SIGN_PFX_PASSWORD) }
+    # signtool picks the certificate by thumbprint from this user's store: the password never appears on a command line, where any process could read it.
+    $signArgs = @("sign", "/sha1", $thumbprint, "/fd", "SHA256", "/tr", $timestamp, "/td", "SHA256")
     # The timestamp server is a network call that now and then fails: three tries, then the build fails.
     $signed = $false
     for ($try = 1; $try -le 3 -and -not $signed; $try++) {

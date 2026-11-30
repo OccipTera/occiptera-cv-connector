@@ -7,6 +7,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +19,7 @@ jobs:
   # The signing step runs only when the certificate secret exists; development builds are unsigned.
   msi:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       # These test installers never pair, so any real-looking https address will do; it is not contacted.
       TEST_API_URL: https://installer-test.invalid
@@ -128,6 +132,7 @@ jobs:
   # and signtool verify /pa on the MSI and the setup.exe.
   bundle:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       TEST_API_URL: https://installer-test.invalid
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}

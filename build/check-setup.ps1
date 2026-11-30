@@ -42,10 +42,18 @@ function Get-ConnectorEntries {
 # Apps and features hides an entry marked SystemComponent: the MSI, when it is installed by the setup.exe, is one of those.
 function Get-VisibleEntries { @(Get-ConnectorEntries | Where-Object { $_.SystemComponent -ne 1 }) }
 
+# The longest a quiet setup may take.
+$SetupDeadlineSeconds = 600
+
 function Invoke-Setup([string]$Exe, [string]$Switches, [string]$LogName) {
     $log = Join-Path $LogDir $LogName
     Write-Host "Running $(Split-Path -Leaf $Exe) $Switches"
-    $run = Start-Process -FilePath $Exe -ArgumentList "$Switches /norestart /log `"$log`"" -Wait -PassThru
+    $run = Start-Process -FilePath $Exe -ArgumentList "$Switches /norestart /log `"$log`"" -PassThru
+    # A setup that never ends must not hold the job: after the deadline it is stopped and the check fails.
+    if (-not $run.WaitForExit($SetupDeadlineSeconds * 1000)) {
+        Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
+        throw "$(Split-Path -Leaf $Exe) $Switches did not finish in $SetupDeadlineSeconds seconds and was stopped (log: $log)"
+    }
     # 0 is done; 3010 is "done, a restart is pending", which a quiet setup may answer.
     if ($run.ExitCode -notin 0, 3010) { throw "$(Split-Path -Leaf $Exe) $Switches answered $($run.ExitCode) (log: $log)" }
 }
