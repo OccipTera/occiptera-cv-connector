@@ -62,6 +62,9 @@ public sealed class TrayStatusViewModel
     /// <summary>True while the icon should flash: needs attention, and only then (toasts are for this state alone).</summary>
     public bool NeedsAttention { get; }
 
+    /// <summary>The service's status this view was made from; null for the view of a service that is not running.</summary>
+    public StatusDto? Status { get; }
+
     private readonly record struct View(string Label, string Detail, double? Progress, TrayIcon Icon, TrayMenu Menu, bool Attention);
 
     private TrayStatusViewModel(View view)
@@ -79,6 +82,7 @@ public sealed class TrayStatusViewModel
     public TrayStatusViewModel(StatusDto status)
         : this(Build(status))
     {
+        Status = status;
     }
 
     /// <summary>The view while the service's pipe is not there: the tray says so in words and offers only to quit.</summary>

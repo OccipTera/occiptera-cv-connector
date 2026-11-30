@@ -1,0 +1,16 @@
+<Window x:Class="FoundryConnector.Tray.Windows.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource ThemedWindow}"
+        Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        Width="900" Height="640" MinWidth="640" MinHeight="480" WindowStartupLocation="CenterScreen"
+        AutomationProperties.Name="Foundry Connector">
+  <!-- The place the main window's content goes (the next sub-task of #25): a themed window with the owner's icon and nothing else yet. -->
+  <Grid x:Name="ContentRoot">
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Image Source="pack://application:,,,/FoundryConnector.Tray;component/Assets/app-icon.png" Width="64" Height="64" RenderOptions.BitmapScalingMode="HighQuality"
+             AutomationProperties.Name="Foundry Connector icon" />
+      <TextBlock Text="Foundry Connector" Style="{StaticResource Heading2}" HorizontalAlignment="Center" Margin="0,12,0,0" />
+    </StackPanel>
+  </Grid>
+</Window>
