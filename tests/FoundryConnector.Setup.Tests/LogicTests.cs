@@ -67,6 +67,25 @@ public sealed class DetectionTrackerTests
     }
 
     [Fact]
+    public void A_newer_version_is_not_refused_when_that_newer_setup_is_removing_this_one()
+    {
+        var tracker = new DetectionTracker("0.0.1");
+        tracker.RemovedByUpgrade();
+        tracker.RelatedVersion("0.1.0");
+
+        Assert.False(tracker.Build(new SetupMode(SetupDisplay.Quiet, SetupRequest.Uninstall), Folder).IsNewerInstalled);
+    }
+
+    [Fact]
+    public void A_newer_version_is_still_reported_when_nothing_is_removing_this_setup()
+    {
+        var tracker = new DetectionTracker("0.0.1");
+        tracker.RelatedVersion("0.1.0");
+
+        Assert.True(tracker.Build(new SetupMode(SetupDisplay.Quiet, SetupRequest.Uninstall), Folder).IsNewerInstalled);
+    }
+
+    [Fact]
     public void An_older_bundle_or_msi_is_an_update_and_the_highest_older_one_is_named()
     {
         var tracker = new DetectionTracker("0.5.0");

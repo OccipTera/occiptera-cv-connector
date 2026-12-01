@@ -11,6 +11,7 @@ internal sealed class DetectionTracker(string thisVersion)
     private string? _older;
     private string? _newer;
     private bool _same;
+    private bool _removedByUpgrade;
 
     public string ThisVersion => thisVersion;
 
@@ -45,9 +46,15 @@ internal sealed class DetectionTracker(string thisVersion)
     /// <summary>This setup's own MSI is installed (the engine's package state is Present).</summary>
     public void PackagePresent() => _same = true;
 
+    /// <summary>
+    /// A newer setup is replacing this one (the engine runs this older bundle with the upgrade relation to remove it): the newer version it finds is the one
+    /// doing the replacing, not a reason to refuse, so it is not reported as "a newer version is installed".
+    /// </summary>
+    public void RemovedByUpgrade() => _removedByUpgrade = true;
+
     public SetupStart Build(SetupMode mode, string defaultFolder)
     {
-        var newer = _newer is not null;
+        var newer = _newer is not null && !_removedByUpgrade;
         var installed = newer ? _newer : _same ? thisVersion : _older;
         return new SetupStart(
             installed,

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -5,6 +6,16 @@ using FoundryConnector.Presentation.Setup;
 using WixToolset.BootstrapperApplicationApi;
 
 namespace FoundryConnector.Setup;
+
+/// <summary>The one window call setup needs: a parent for the engine's apply when the run has no window of its own.</summary>
+internal static partial class NativeWindows
+{
+    /// <summary>The desktop window, which always exists in the user's session (zero only if the call fails).</summary>
+    internal static IntPtr DesktopWindow() => GetDesktopWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetDesktopWindow();
+}
 
 /// <summary>
 /// The thin glue between the Burn engine and <see cref="SetupFlow"/>: each engine event is turned into the flow's own inputs and handed to the window's
@@ -33,6 +44,10 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         _engine = args.Engine;
         _mode = new SetupMode(WixMapping.Display(args.Command.Display), WixMapping.Request(args.Command.Action));
         _detection = new DetectionTracker(ThisVersion());
+        if (args.Command.Relation == RelationType.Upgrade)
+        {
+            _detection.RemovedByUpgrade();
+        }
     }
 
     protected override void Run()
@@ -100,7 +115,8 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
             message => engine.Log(LogLevel.Standard, message),
             hresult => OnWindowThread(() => flow.DetectFailed(_detection.Build(_mode, DefaultFolder()), hresult, LogPath())),
             hresult => OnWindowThread(() => flow.Planned(false, hresult)),
-            hresult => OnWindowThread(() => _ = flow.AppliedSafeAsync(hresult, false, LogPath())));
+            hresult => OnWindowThread(() => _ = flow.AppliedSafeAsync(hresult, false, LogPath())),
+            NativeWindows.DesktopWindow);
         flow.CloseRequested += application.Shutdown;
 
         if (_mode.ShowsWindow)
@@ -198,6 +214,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     protected override void OnExecuteMsiMessage(ExecuteMsiMessageEventArgs args)
     {
         base.OnExecuteMsiMessage(args);
+        _engine?.Log(LogLevel.Standard, $"MSI message {args.MessageType} for {args.PackageId}: {args.Message}");
         _steps.Message(args.Message);
         if (args.Data is { } data)
         {
@@ -234,13 +251,14 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     protected override void OnExecuteFilesInUse(ExecuteFilesInUseEventArgs args)
     {
         base.OnExecuteFilesInUse(args);
+        _engine?.Log(LogLevel.Standard, "Files in use for " + args.PackageId + ": " + string.Join(", ", args.Files));
 
-        // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Close" is Restart Manager's
-        // close-and-continue; the tray registered for restart and the finished page starts it again.
+        // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Ok" is the answer Windows Installer
+        // takes for close-and-continue (Result.Close is not one it knows and crashed the installer service on an upgrade); the tray registered for restart and the finished page starts it again.
         var answered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         OnWindowThread(() => _flow!.FilesInUse(answered.SetResult));
         var closeAndContinue = !answered.Task.Wait(TimeSpan.FromMinutes(30)) || answered.Task.Result;
-        args.Result = closeAndContinue ? Result.Close : Result.Cancel;
+        args.Result = closeAndContinue ? Result.Ok : Result.Cancel;
     }
 
     protected override void OnError(WixToolset.BootstrapperApplicationApi.ErrorEventArgs args)
