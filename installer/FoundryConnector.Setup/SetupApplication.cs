@@ -249,12 +249,12 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         base.OnExecuteFilesInUse(args);
         _engine?.Log(LogLevel.Standard, "Files in use for " + args.PackageId + ": " + string.Join(", ", args.Files));
 
-        // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Close" is Restart Manager's
-        // close-and-continue; the tray registered for restart and the finished page starts it again.
+        // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Ok" is the answer Windows Installer
+        // takes for close-and-continue (Result.Close is not one it knows and crashed the installer service on an upgrade); the tray registered for restart and the finished page starts it again.
         var answered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         OnWindowThread(() => _flow!.FilesInUse(answered.SetResult));
         var closeAndContinue = !answered.Task.Wait(TimeSpan.FromMinutes(30)) || answered.Task.Result;
-        args.Result = closeAndContinue ? Result.Close : Result.Cancel;
+        args.Result = closeAndContinue ? Result.Ok : Result.Cancel;
     }
 
     protected override void OnError(WixToolset.BootstrapperApplicationApi.ErrorEventArgs args)
