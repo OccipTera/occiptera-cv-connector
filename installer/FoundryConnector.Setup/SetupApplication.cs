@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -5,6 +6,16 @@ using FoundryConnector.Presentation.Setup;
 using WixToolset.BootstrapperApplicationApi;
 
 namespace FoundryConnector.Setup;
+
+/// <summary>The one window call setup needs: a parent for the engine's apply when the run has no window of its own.</summary>
+internal static partial class NativeWindows
+{
+    /// <summary>The desktop window, which always exists in the user's session (zero only if the call fails).</summary>
+    internal static IntPtr DesktopWindow() => GetDesktopWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetDesktopWindow();
+}
 
 /// <summary>
 /// The thin glue between the Burn engine and <see cref="SetupFlow"/>: each engine event is turned into the flow's own inputs and handed to the window's
@@ -100,7 +111,8 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
             message => engine.Log(LogLevel.Standard, message),
             hresult => OnWindowThread(() => flow.DetectFailed(_detection.Build(_mode, DefaultFolder()), hresult, LogPath())),
             hresult => OnWindowThread(() => flow.Planned(false, hresult)),
-            hresult => OnWindowThread(() => _ = flow.AppliedSafeAsync(hresult, false, LogPath())));
+            hresult => OnWindowThread(() => _ = flow.AppliedSafeAsync(hresult, false, LogPath())),
+            NativeWindows.DesktopWindow);
         flow.CloseRequested += application.Shutdown;
 
         if (_mode.ShowsWindow)

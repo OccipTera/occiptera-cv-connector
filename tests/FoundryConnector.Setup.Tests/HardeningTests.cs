@@ -40,6 +40,8 @@ public sealed class EngineCallsTests
         public List<string> Failures { get; } = [];
     }
 
+    private static readonly IntPtr Desktop = new(0x1234);
+
     private static (EngineCalls Calls, Routes Routes, ThrowingEngine Engine) Make(Exception failure, Action<string>? onLog = null)
     {
         var routes = new Routes();
@@ -53,7 +55,8 @@ public sealed class EngineCallsTests
             },
             hr => routes.Failures.Add($"detect {hr}"),
             hr => routes.Failures.Add($"plan {hr}"),
-            hr => routes.Failures.Add($"apply {hr}"));
+            hr => routes.Failures.Add($"apply {hr}"),
+            () => Desktop);
         return (calls, routes, engine);
     }
 
@@ -98,7 +101,7 @@ public sealed class EngineCallsTests
     public void A_route_that_itself_throws_does_not_escape()
     {
         var engine = new ThrowingEngine(new InvalidOperationException("x"));
-        var calls = new EngineCalls(engine, _ => throw new IOException("log"), _ => throw new IOException("route"), _ => { }, _ => { });
+        var calls = new EngineCalls(engine, _ => throw new IOException("log"), _ => throw new IOException("route"), _ => { }, _ => { }, () => Desktop);
 
         Assert.False(calls.Detect());
     }
@@ -107,7 +110,7 @@ public sealed class EngineCallsTests
     public void A_phase_that_does_not_throw_reports_nothing()
     {
         var failures = new List<int>();
-        var calls = new EngineCalls(new QuietEngine(), _ => { }, failures.Add, failures.Add, failures.Add);
+        var calls = new EngineCalls(new QuietEngine(), _ => { }, failures.Add, failures.Add, failures.Add, () => Desktop);
 
         Assert.True(calls.Detect());
         Assert.True(calls.Plan(SetupOperation.Install));
@@ -127,6 +130,88 @@ public sealed class EngineCallsTests
     public void An_exception_without_a_failure_hresult_is_e_fail()
     {
         Assert.Equal(unchecked((int)0x80004005), EngineCalls.HResultOf(new NotSupportedException("x")));
+    }
+
+    private sealed class RecordingEngine : IEngineApi
+    {
+        public List<IntPtr> Parents { get; } = [];
+
+        public void Detect() { }
+
+        public void Plan(SetupOperation operation) { }
+
+        public void Apply(IntPtr windowHandle) => Parents.Add(windowHandle);
+    }
+
+    private static EngineCalls Recording(RecordingEngine engine, Func<IntPtr> fallback, List<int>? applyFailures = null, List<string>? log = null) =>
+        new(engine, m => log?.Add(m), _ => { }, _ => { }, hr => applyFailures?.Add(hr), fallback);
+
+    [Fact]
+    public void Apply_with_no_window_passes_the_fallback_parent()
+    {
+        var engine = new RecordingEngine();
+        var log = new List<string>();
+
+        Assert.True(Recording(engine, () => Desktop, log: log).Apply(IntPtr.Zero));
+
+        Assert.Equal([Desktop], engine.Parents);
+        Assert.Contains(log, m => m.Contains("0x1234", StringComparison.Ordinal) && m.Contains("fallback", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Apply_with_a_window_passes_that_window()
+    {
+        var engine = new RecordingEngine();
+        var window = new IntPtr(0xABCD);
+
+        Assert.True(Recording(engine, () => throw new InvalidOperationException("not used")).Apply(window));
+
+        Assert.Equal([window], engine.Parents);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0xABCD)]
+    public async Task The_engine_never_sees_a_zero_parent(long handle)
+    {
+        var engine = new RecordingEngine();
+        var calls = Recording(engine, () => Desktop);
+
+        calls.Apply(new IntPtr(handle));
+        await calls.ApplyAsync(new IntPtr(handle));
+
+        Assert.Equal(2, engine.Parents.Count);
+        Assert.DoesNotContain(IntPtr.Zero, engine.Parents);
+    }
+
+    [Fact]
+    public void A_fallback_that_gives_zero_fails_the_apply_without_calling_the_engine()
+    {
+        var engine = new RecordingEngine();
+        var failures = new List<int>();
+
+        Assert.False(Recording(engine, () => IntPtr.Zero, failures).Apply(IntPtr.Zero));
+
+        Assert.Empty(engine.Parents);
+        Assert.Equal([unchecked((int)0x80070057)], failures);
+    }
+
+    [Fact]
+    public void A_fallback_that_throws_fails_the_apply_without_calling_the_engine()
+    {
+        var engine = new RecordingEngine();
+        var failures = new List<int>();
+
+        Assert.False(Recording(engine, () => throw new InvalidOperationException("no desktop"), failures).Apply(IntPtr.Zero));
+
+        Assert.Empty(engine.Parents);
+        Assert.Equal([unchecked((int)0x80070057)], failures);
+    }
+
+    [Fact]
+    public void The_desktop_window_wrapper_returns_a_real_handle()
+    {
+        Assert.NotEqual(IntPtr.Zero, NativeWindows.DesktopWindow());
     }
 
     private sealed class QuietEngine : IEngineApi
