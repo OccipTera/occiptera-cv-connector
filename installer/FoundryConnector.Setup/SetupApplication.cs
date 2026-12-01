@@ -210,6 +210,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     protected override void OnExecuteMsiMessage(ExecuteMsiMessageEventArgs args)
     {
         base.OnExecuteMsiMessage(args);
+        _engine?.Log(LogLevel.Standard, $"MSI message {args.MessageType} for {args.PackageId}: {args.Message}");
         _steps.Message(args.Message);
         if (args.Data is { } data)
         {
@@ -246,6 +247,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     protected override void OnExecuteFilesInUse(ExecuteFilesInUseEventArgs args)
     {
         base.OnExecuteFilesInUse(args);
+        _engine?.Log(LogLevel.Standard, "Files in use for " + args.PackageId + ": " + string.Join(", ", args.Files));
 
         // The engine waits for this answer: the page asks on the window's thread and this thread waits for the click. "Close" is Restart Manager's
         // close-and-continue; the tray registered for restart and the finished page starts it again.
