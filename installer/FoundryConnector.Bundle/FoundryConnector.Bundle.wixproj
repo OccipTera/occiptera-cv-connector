@@ -1,0 +1,45 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <!-- FoundryConnectorSetup.exe (design 25 section 12): a Burn bundle that carries our own bootstrapper application and chains the MSI. WiX stays at 5.0.2:
+         v6 and later carry the Open Source Maintenance Fee. -->
+    <OutputType>Bundle</OutputType>
+    <OutputName>FoundryConnectorSetup</OutputName>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <!-- The version comes from the build (build/publish.ps1 passes -p:Version=...); a hand build is 0.1.0, as the rest of the solution. -->
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
+    <!-- The icon of the setup program and of its Apps and features entry: the tray's own, as the MSI uses. -->
+    <AppIconFile Condition="'$(AppIconFile)' == ''">$(MSBuildThisFileDirectory)..\..\src\FoundryConnector.Tray\Assets\app.ico</AppIconFile>
+    <!-- Where the bootstrapper application is published to (one self-contained single file) before the bundle is linked. -->
+    <BootstrapperAppDir Condition="'$(BootstrapperAppDir)' == ''">$(MSBuildThisFileDirectory)obj\ba\</BootstrapperAppDir>
+    <BootstrapperAppExe>$(BootstrapperAppDir)FoundryConnector.Setup.exe</BootstrapperAppExe>
+    <!-- The MSI the bundle carries. A plain build chains the one the project reference builds; build/build-bundle.ps1 passes the (possibly signed) copy in
+         build/, because the bundle records the MSI's hash and so the MSI must be signed before the bundle is linked. -->
+    <MsiPath Condition="'$(MsiPath)' == ''">$(MSBuildThisFileDirectory)..\FoundryConnector.Installer\bin\$(Configuration)\FoundryConnector.Installer.msi</MsiPath>
+    <!-- The preprocessor variables the .wxs reads. -->
+    <DefineConstants>Version=$(Version);AppIconFile=$(AppIconFile);BootstrapperAppExe=$(BootstrapperAppExe);MsiPath=$(MsiPath)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The MSI: built from the self-contained connector in build/win-x64 (build/publish.ps1 publishes it first). The .wxs reads the MsiPath below. -->
+    <ProjectReference Include="..\FoundryConnector.Installer\FoundryConnector.Installer.csproj" />
+  </ItemGroup>
+
+  <Target Name="PublishBootstrapperApp" BeforeTargets="BeforeBuild">
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\FoundryConnector.Setup\FoundryConnector.Setup.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$(Version) -o &quot;$(BootstrapperAppDir)&quot;" />
+  </Target>
+
+  <!-- Signing (only with -p:SignOutput=true, which build/build-bundle.ps1 sets when a certificate is present; a plain build never signs).
+       The WiX SDK detaches the Burn engine from the linked bundle, calls SignBundleEngine, reattaches the container and calls SignBundle.
+       The MSI is signed before this build (build/sign.ps1), because the bundle records its hash. The finished setup.exe is checked with
+       signtool verify /pa by build/build-bundle.ps1 (a signature on the engine alone, or before the reattach, is not worth checking). -->
+  <Target Name="SignBundleEngine">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\build\sign.ps1&quot; -NoVerify -Path &quot;@(SignBundleEngine->'%(FullPath)')&quot;" />
+  </Target>
+  <Target Name="SignBundle">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\build\sign.ps1&quot; -NoVerify -Path &quot;@(SignBundle->'%(FullPath)')&quot;" />
+  </Target>
+
+</Project>

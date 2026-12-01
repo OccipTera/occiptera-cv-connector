@@ -7,6 +7,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +19,7 @@ jobs:
   # The signing step runs only when the certificate secret exists; development builds are unsigned.
   msi:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       # These test installers never pair, so any real-looking https address will do; it is not contacted.
       TEST_API_URL: https://installer-test.invalid
@@ -30,23 +34,28 @@ jobs:
       - name: Build the MSI (the current and the previous version, for the upgrade check)
         shell: pwsh
         run: |
-          ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL
-          ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL
+          ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL -SkipBundle
+          ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL -SkipBundle
           if (-not (Test-Path "build/FoundryConnector-0.0.1.msi")) { throw "the previous MSI was not produced" }
           if (-not (Test-Path "build/FoundryConnector-0.1.0.msi")) { throw "the MSI was not produced" }
 
       - name: Sign the MSI (only with a certificate)
-        if: env.HAS_SIGNING_CERT == 'true'
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          CERT_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
-          $certPath = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
-          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:CERT_B64))
-          signtool sign /f $certPath /p $env:CERT_PASSWORD /fd SHA256 "build/FoundryConnector-0.1.0.msi"
-          signtool verify /pa "build/FoundryConnector-0.1.0.msi"
-          Remove-Item $certPath
+          if ($env:HAS_SIGNING_CERT -ne "true") {
+            Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSI is built and tested unsigned."
+            exit 0
+          }
+          $env:FOUNDRY_SIGN_PFX = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          [IO.File]::WriteAllBytes($env:FOUNDRY_SIGN_PFX, [Convert]::FromBase64String($env:CERT_B64))
+          try {
+            ./build/sign.ps1 -Path "build/FoundryConnector-0.1.0.msi"
+          } finally {
+            Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue
+          }
 
       - name: Install the previous build, then upgrade to the current one
         shell: pwsh
@@ -114,3 +123,90 @@ jobs:
         with:
           name: foundry-connector-msi
           path: build/FoundryConnector-0.1.0.msi
+
+  # Builds FoundryConnectorSetup.exe (design 25 section 12), signs it when a certificate exists, and installs, upgrades and uninstalls it on a clean
+  # windows-latest runner (build/check-setup.ps1). The runner is a throw-away machine and an administrator, so the quiet installs elevate silently.
+  #
+  # Signing order (only with the secret WINDOWS_CODE_SIGNING_CERT; none exists today, and without it everything below runs unsigned and says so):
+  # the MSI first, then the bundle is built from the signed MSI (it records the MSI's hash), then the Burn engine and the setup.exe, all timestamped,
+  # and signtool verify /pa on the MSI and the setup.exe.
+  bundle:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TEST_API_URL: https://installer-test.invalid
+      HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the MSIs (the current and the previous version, for the upgrade checks)
+        shell: pwsh
+        run: |
+          ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL -SkipBundle
+          ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL -SkipBundle
+          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/FoundryConnector-$v.msi")) { throw "the $v MSI was not produced" } }
+
+      - name: Sign the MSIs (only with a certificate)
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
+          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: |
+          if ($env:HAS_SIGNING_CERT -ne "true") {
+            Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSIs and the setup.exe are built and tested unsigned."
+            exit 0
+          }
+          # The certificate stays on the runner's temp disk for the next steps (build/build-bundle.ps1 finds it by FOUNDRY_SIGN_PFX); the last step deletes it.
+          $pfx = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          "FOUNDRY_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          $env:FOUNDRY_SIGN_PFX = $pfx
+          ./build/sign.ps1 -Path "build/FoundryConnector-0.0.1.msi", "build/FoundryConnector-0.1.0.msi"
+
+      - name: Build the setup.exe files (the Burn engine and the setup.exe are signed here when there is a certificate)
+        shell: pwsh
+        env:
+          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: |
+          ./build/build-bundle.ps1 -Version 0.0.1 -MsiPath build/FoundryConnector-0.0.1.msi
+          ./build/build-bundle.ps1 -Version 0.1.0 -MsiPath build/FoundryConnector-0.1.0.msi
+          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/FoundryConnectorSetup-$v.exe")) { throw "the $v setup.exe was not produced" } }
+
+      - name: Check the signatures (only with a certificate)
+        shell: pwsh
+        run: |
+          if ($env:HAS_SIGNING_CERT -ne "true") {
+            Write-Host "::notice::UNSIGNED: no certificate, so there is no signature to check."
+            exit 0
+          }
+          ./build/sign.ps1 -VerifyOnly -Path "build/FoundryConnector-0.1.0.msi", "build/FoundryConnectorSetup-0.1.0.exe"
+
+      - name: Install, upgrade and uninstall the setup.exe
+        shell: pwsh
+        run: >
+          ./build/check-setup.ps1
+          -OldSetup build/FoundryConnectorSetup-0.0.1.exe -NewSetup build/FoundryConnectorSetup-0.1.0.exe
+          -OldMsi build/FoundryConnector-0.0.1.msi -LogDir build/logs
+
+      - name: Delete the certificate from the runner
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:FOUNDRY_SIGN_PFX) { Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue }
+
+      - name: Upload the setup.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-connector-setup
+          path: build/FoundryConnectorSetup-0.1.0.exe
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundry-connector-setup-logs
+          path: build/logs
+          if-no-files-found: ignore

@@ -96,4 +96,45 @@ public sealed class SingleInstanceTests
 
         Assert.True(next.TryBecomeFirst());
     }
+
+    [Fact]
+    public void A_pair_signal_reaches_the_first_start_and_does_not_count_as_a_show_signal()
+    {
+        var (mutex, show) = Names();
+        using var first = new SingleInstance(mutex, show);
+        using var second = new SingleInstance(mutex, show);
+        using var paired = new ManualResetEventSlim();
+        using var shown = new ManualResetEventSlim();
+        Assert.True(first.TryBecomeFirst());
+        first.WaitForPairSignals(paired.Set);
+        first.WaitForSignals(shown.Set);
+        Assert.False(second.TryBecomeFirst());
+
+        second.SignalPair();
+
+        Assert.True(paired.Wait(TimeSpan.FromSeconds(5)));
+        Assert.False(shown.Wait(TimeSpan.FromMilliseconds(300)));
+    }
+
+    [Fact]
+    public void A_pair_signal_sent_before_the_first_one_waits_is_not_lost()
+    {
+        var (mutex, show) = Names();
+        using var first = new SingleInstance(mutex, show);
+        using var second = new SingleInstance(mutex, show);
+        using var paired = new ManualResetEventSlim();
+        Assert.True(first.TryBecomeFirst());
+        Assert.False(second.TryBecomeFirst());
+        second.SignalPair();
+
+        first.WaitForPairSignals(paired.Set);
+
+        Assert.True(paired.Wait(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void The_default_pair_event_is_per_user()
+    {
+        Assert.Equal(@"Local\FoundryConnector.Tray.Pair", SingleInstance.DefaultPairEventName);
+    }
 }

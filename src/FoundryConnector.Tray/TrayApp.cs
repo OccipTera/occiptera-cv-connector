@@ -76,6 +76,34 @@ public sealed class TrayApp : IDisposable
         EnsureMainWindow().ShowOrActivate();
     }
 
+    /// <summary>
+    /// <c>--pair</c>: the pairing dialog when the service says this computer is not paired, the main window when it is (or when the service does not answer,
+    /// where the window says so).
+    /// </summary>
+    public void ShowPairingOrMainWindow() => Fire(ShowPairingOrMainWindowAsync);
+
+    private async Task ShowPairingOrMainWindowAsync()
+    {
+        StatusDto? status = null;
+        try
+        {
+            status = await _controller.GetStatusAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is ServiceNotRunningException or PipeCallFailedException)
+        {
+            // The main window explains that the service is not running.
+        }
+
+        if (PairLaunch.Choose(status) == PairLaunchTarget.PairingDialog)
+        {
+            ShowPairing();
+        }
+        else
+        {
+            ShowMainWindow();
+        }
+    }
+
     /// <summary>Opens the main window with the downloads popup open under the Downloads button.</summary>
     public Task ShowDownloadsAsync() => EnsureMainWindow().ShowDownloadsAsync();
 

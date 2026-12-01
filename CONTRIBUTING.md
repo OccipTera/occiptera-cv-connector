@@ -18,7 +18,7 @@ Tests need no GPU and no network: the API, the process runner, the GPU probe, th
 - `src/FoundryConnector.Runtime.Native`: downloads, verifies and unpacks a runtime bundle and starts the worker from it.
 - `src/FoundryConnector.Cli`: the `foundry-connector` executable (commands and the service host).
 - `src/FoundryConnector.Tray`: the WPF tray (a themed flyout, the pairing and checks windows, the main window); view models hold the logic and the windows are thin.
-- `installer/`: the WiX MSI; `build/publish.ps1` publishes the executables and builds it. `.github/workflows/installer.yml` tests install, upgrade and uninstall on a release tag or by hand.
+- `installer/`: the WiX MSI, the setup.exe's bootstrapper application and its Burn bundle; `build/publish.ps1` publishes the executables and builds the MSI and `FoundryConnectorSetup-<version>.exe` (`build/build-bundle.ps1`; `build/sign.ps1` signs, only when a certificate is given). `.github/workflows/installer.yml` tests install, upgrade and uninstall of both on a release tag or by hand (`build/check-setup.ps1`).
 - `tests/`: xUnit projects.
 
 ## Rules that matter

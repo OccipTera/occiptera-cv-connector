@@ -20,3 +20,5 @@ appsettings.Local.json
 # Build output of build/publish.ps1
 build/win-x64/
 build/*.msi
+build/setup/
+build/*.exe
