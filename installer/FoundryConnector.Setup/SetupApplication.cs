@@ -44,6 +44,10 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         _engine = args.Engine;
         _mode = new SetupMode(WixMapping.Display(args.Command.Display), WixMapping.Request(args.Command.Action));
         _detection = new DetectionTracker(ThisVersion());
+        if (args.Command.Relation == RelationType.Upgrade)
+        {
+            _detection.RemovedByUpgrade();
+        }
     }
 
     protected override void Run()
