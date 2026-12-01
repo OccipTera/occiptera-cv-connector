@@ -21,6 +21,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     private DetectionTracker _detection = new("0.0.0");
     private StepTracker _steps = new(SetupOperation.Install);
     private SetupFlow? _flow;
+    private EngineCalls? _calls;
     private Dispatcher? _dispatcher;
     private SetupWindow? _window;
     private IntPtr _windowHandle;
@@ -64,6 +65,14 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
 
     private void RunWindow(IEngine engine)
     {
+        if (_mode.Request == SetupRequest.Unsupported)
+        {
+            // /layout and the other actions this setup does not offer: nothing is detected or changed, and nothing waits for an answer.
+            engine.Log(LogLevel.Standard, "This setup does not offer that command-line action; it ended without changing anything.");
+            _exitCode = SetupOutcome.InvalidCommandLine;
+            return;
+        }
+
         if (_mode.Request == SetupRequest.Help)
         {
             // /?: nothing is detected or changed. Quiet help has nothing to show.
@@ -80,9 +89,18 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         SetupTheme.Apply(application);
 
         var view = new SetupViewModel();
+        var runKey = new RegistryRunKeyReader();
         var flow = new SetupFlow(
-            view, _mode, this, new FinishChecker(new PipeStatusSource(), new RegistryRunKeyReader()), new ShellProcessStarter(), File.Exists, Environment.SystemDirectory);
+            view, _mode, this, new FinishChecker(new PipeStatusSource(), runKey), new ShellProcessStarter(), File.Exists, Environment.SystemDirectory,
+            installedTrayCommand: () => runKey.Read(FinishChecker.RunValueName),
+            log: message => engine.Log(LogLevel.Standard, message));
         _flow = flow;
+        _calls = new EngineCalls(
+            new EngineApi(engine),
+            message => engine.Log(LogLevel.Standard, message),
+            hresult => OnWindowThread(() => flow.DetectFailed(_detection.Build(_mode, DefaultFolder()), hresult, LogPath())),
+            hresult => OnWindowThread(() => flow.Planned(false, hresult)),
+            hresult => OnWindowThread(() => _ = flow.AppliedSafeAsync(hresult, false, LogPath())));
         flow.CloseRequested += application.Shutdown;
 
         if (_mode.ShowsWindow)
@@ -93,7 +111,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         }
 
         // Detect runs on a worker thread: the engine calls back on it, and each callback is handed to the window's thread.
-        _ = Task.Run(engine.Detect);
+        _ = _calls.DetectAsync();
         application.Run();
     }
 
@@ -102,13 +120,13 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     void ISetupEngine.Plan(SetupOperation operation)
     {
         _steps = new StepTracker(operation);
-        _ = Task.Run(() => _engine!.Plan(WixMapping.Action(operation)));
+        _ = _calls!.PlanAsync(operation);
     }
 
     void ISetupEngine.Apply()
     {
         var handle = _windowHandle;
-        _ = Task.Run(() => _engine!.Apply(handle));
+        _ = _calls!.ApplyAsync(handle);
     }
 
     void ISetupEngine.SetInstallFolder(string folder) => _engine!.SetVariableString(InstallFolderVariable, folder, false);
@@ -145,6 +163,14 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     {
         base.OnDetectComplete(args);
         var start = _detection.Build(_mode, DefaultFolder());
+        var status = args.Status;
+        if (status < 0)
+        {
+            var log = LogPath();
+            OnWindowThread(() => _flow!.DetectFailed(start, status, log));
+            return;
+        }
+
         OnWindowThread(() => _flow!.Detected(start));
     }
 
@@ -229,10 +255,20 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         var status = args.Status;
         var restart = args.Restart != ApplyRestart.None;
         var log = LogPath();
-        OnWindowThread(() => _ = _flow!.AppliedAsync(status, restart, log));
+        OnWindowThread(() => _ = _flow!.AppliedSafeAsync(status, restart, log));
     }
 
     // ---- helpers ----
+
+    /// <summary>The Burn engine's three blocking phases, as <see cref="EngineCalls"/> calls them.</summary>
+    private sealed class EngineApi(IEngine engine) : IEngineApi
+    {
+        public void Detect() => engine.Detect();
+
+        public void Plan(SetupOperation operation) => engine.Plan(WixMapping.Action(operation));
+
+        public void Apply(IntPtr windowHandle) => engine.Apply(windowHandle);
+    }
 
     private void CancelIfAsked(ResultEventArgs args)
     {

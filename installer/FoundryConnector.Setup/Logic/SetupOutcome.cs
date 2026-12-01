@@ -10,6 +10,9 @@ internal static class SetupOutcome
     public const int NewerVersionInstalled = 1638;
     public const int RebootRequired = 3010;
 
+    /// <summary>Windows Installer's "invalid command line argument": for an action this setup does not offer.</summary>
+    public const int InvalidCommandLine = 1639;
+
     private const int AbortHResult = unchecked((int)0x80004004);
     private const uint Win32Facility = 0x80070000;
 

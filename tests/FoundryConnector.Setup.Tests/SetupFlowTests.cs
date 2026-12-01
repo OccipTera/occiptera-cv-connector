@@ -68,8 +68,17 @@ public sealed class SetupFlowTests
                 new FinishChecker(Status, new FakeRunKey(runKey), delay: (_, _) => Task.CompletedTask),
                 Starter,
                 path => Existing.Contains(path),
-                @"C:\Windows\System32");
+                @"C:\Windows\System32",
+                Roots,
+                () => InstalledTray,
+                message => Logged.Add(message));
         }
+
+        public static readonly string[] Roots = [@"C:\Program Files"];
+
+        public string? InstalledTray { get; set; }
+
+        public List<string> Logged { get; } = [];
 
         public SetupMode Mode { get; }
 
@@ -133,7 +142,7 @@ public sealed class SetupFlowTests
 
         rig.Flow.PrimaryClicked();
 
-        Assert.Equal(["plan Update"], rig.Engine.Calls);
+        Assert.Equal([$"folder {Folder}", "plan Update"], rig.Engine.Calls);
         Assert.Equal(SetupPage.Progress, rig.View.Page);
         Assert.Equal("Updating Foundry Connector", rig.View.Title);
     }
@@ -145,18 +154,22 @@ public sealed class SetupFlowTests
         rig.Flow.LinkClicked();
         Assert.Equal(SetupPage.Options, rig.View.Page);
 
-        rig.Flow.PrimaryClicked(@"D:\Apps\Foundry\");
+        rig.Flow.PrimaryClicked(@"C:\Program Files\Apps\Foundry\");
         Assert.Equal(SetupPage.Welcome, rig.View.Page);
-        Assert.Equal(@"D:\Apps\Foundry", rig.View.Folder);
+        Assert.Equal(@"C:\Program Files\Apps\Foundry", rig.View.Folder);
 
         rig.Flow.PrimaryClicked();
-        Assert.Contains(@"folder D:\Apps\Foundry", rig.Engine.Calls);
+        Assert.Contains(@"folder C:\Program Files\Apps\Foundry", rig.Engine.Calls);
     }
 
     [Theory]
     [InlineData(@"\\server\share\Foundry")]
     [InlineData(@"relative\folder")]
     [InlineData(@"C:\")]
+    [InlineData(@"D:\Apps\Foundry")]
+    [InlineData(@"C:\Users\Someone\Foundry")]
+    [InlineData(@"C:\Program Files")]
+    [InlineData(@"C:\Program Files\NUL")]
     [InlineData("C:\\Apps\\Fou\"ndry")]
     [InlineData("")]
     public void A_folder_that_is_not_acceptable_keeps_the_options_page_with_its_message_and_reaches_no_command_line(string typed)
@@ -189,7 +202,7 @@ public sealed class SetupFlowTests
         var repair = new Rig().Detect("0.5.0");
         Assert.Equal(SetupPage.Maintenance, repair.View.Page);
         repair.Flow.PrimaryClicked();
-        Assert.Equal(["plan Repair"], repair.Engine.Calls);
+        Assert.Equal([$"folder {Folder}", "plan Repair"], repair.Engine.Calls);
 
         var uninstall = new Rig().Detect("0.5.0");
         uninstall.Flow.SecondaryClicked();
@@ -208,7 +221,7 @@ public sealed class SetupFlowTests
         Assert.Equal(SetupPage.Progress, uninstall.View.Page);
 
         var repair = new Rig(request: SetupRequest.Repair).Detect("0.5.0");
-        Assert.Equal(["plan Repair"], repair.Engine.Calls);
+        Assert.Equal([$"folder {Folder}", "plan Repair"], repair.Engine.Calls);
     }
 
     [Fact]
@@ -223,7 +236,7 @@ public sealed class SetupFlowTests
         }
 
         var update = new Rig(SetupDisplay.Quiet).Detect("0.4.0");
-        Assert.Equal(["plan Update"], update.Engine.Calls);
+        Assert.Equal([$"folder {Folder}", "plan Update"], update.Engine.Calls);
     }
 
     [Fact]

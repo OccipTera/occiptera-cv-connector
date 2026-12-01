@@ -28,14 +28,16 @@ internal sealed class FakeStatusSource : IStatusSource
     }
 }
 
-internal sealed class FakeRunKey(bool exists, Exception? failure = null) : IRunValueReader
+internal sealed class FakeRunKey(bool exists, Exception? failure = null, string? value = null) : IRunValueReader
 {
+    public const string TrayCommand = "\"C:\\Program Files\\Foundry Connector\\FoundryConnector.Tray.exe\"";
+
     public string? Asked { get; private set; }
 
-    public bool Exists(string valueName)
+    public string? Read(string valueName)
     {
         Asked = valueName;
-        return failure is null ? exists : throw failure;
+        return failure is null ? (exists ? value ?? TrayCommand : null) : throw failure;
     }
 }
 

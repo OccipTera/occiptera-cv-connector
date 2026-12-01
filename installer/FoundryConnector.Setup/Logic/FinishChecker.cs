@@ -15,7 +15,8 @@ internal interface IStatusSource
 /// <summary>Reads the machine's Run key (the tray at logon).</summary>
 internal interface IRunValueReader
 {
-    bool Exists(string valueName);
+    /// <summary>The value's text, or null when there is none.</summary>
+    string? Read(string valueName);
 }
 
 /// <summary>
@@ -71,7 +72,7 @@ internal sealed class FinishChecker(
     {
         try
         {
-            return runKey.Exists(RunValueName);
+            return runKey.Read(RunValueName) is { Length: > 0 };
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
         {
@@ -130,10 +131,10 @@ internal sealed class RegistryRunKeyReader : IRunValueReader
 {
     private const string Key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 
-    public bool Exists(string valueName)
+    public string? Read(string valueName)
     {
         using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var key = hive.OpenSubKey(Key);
-        return key?.GetValue(valueName) is string { Length: > 0 };
+        return key?.GetValue(valueName) as string;
     }
 }

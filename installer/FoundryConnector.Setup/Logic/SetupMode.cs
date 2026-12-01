@@ -20,6 +20,9 @@ public enum SetupRequest
 
     /// <summary><c>/?</c>: say how to use the command line and end; nothing is detected or changed.</summary>
     Help,
+
+    /// <summary>An action this setup does not offer (<c>/layout</c>, cache only, a package update): it ends at once with an error and changes nothing.</summary>
+    Unsupported,
 }
 
 /// <summary>The command line's decisions, in the setup program's own words (no engine types leave <see cref="WixMapping"/>).</summary>
@@ -61,7 +64,8 @@ internal static class WixMapping
         LaunchAction.Uninstall => SetupRequest.Uninstall,
         LaunchAction.Repair => SetupRequest.Repair,
         LaunchAction.Help => SetupRequest.Help,
-        _ => SetupRequest.Install,
+        LaunchAction.Install or LaunchAction.Modify => SetupRequest.Install,
+        _ => SetupRequest.Unsupported,
     };
 
     /// <summary>The engine action that carries out what the view model is showing.</summary>

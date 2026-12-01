@@ -33,6 +33,9 @@ internal sealed class SetupFlow
     private readonly IProcessStarter _starter;
     private readonly Func<string, bool> _fileExists;
     private readonly string _systemDirectory;
+    private readonly IReadOnlyList<string> _allowedRoots;
+    private readonly Func<string?> _installedTrayCommand;
+    private readonly Action<string> _log;
     private Action<bool>? _filesInUseAnswer;
     private volatile bool _cancelRequested;
     private bool _applying;
@@ -46,7 +49,10 @@ internal sealed class SetupFlow
         FinishChecker checker,
         IProcessStarter starter,
         Func<string, bool> fileExists,
-        string systemDirectory)
+        string systemDirectory,
+        IReadOnlyList<string>? allowedRoots = null,
+        Func<string?>? installedTrayCommand = null,
+        Action<string>? log = null)
     {
         _view = view;
         _mode = mode;
@@ -55,6 +61,9 @@ internal sealed class SetupFlow
         _starter = starter;
         _fileExists = fileExists;
         _systemDirectory = systemDirectory;
+        _allowedRoots = allowedRoots ?? InstallFolderRule.ProgramFilesRoots();
+        _installedTrayCommand = installedTrayCommand ?? (() => null);
+        _log = log ?? (_ => { });
     }
 
     public SetupViewModel View => _view;
@@ -82,6 +91,12 @@ internal sealed class SetupFlow
     /// <summary>Detect finished: the start state decides the first page; an unattended run goes straight on.</summary>
     public void Detected(SetupStart start)
     {
+        // An update or a repair keeps the folder the connector is installed in (a first install offers the default or the person's choice).
+        if (start.InstalledVersion is not null && InstalledFolder() is { } installed)
+        {
+            start = start with { DefaultFolder = installed };
+        }
+
         _view.Start(start);
 
         if (start.IsNewerInstalled)
@@ -119,6 +134,23 @@ internal sealed class SetupFlow
             return;
         }
 
+        Raise();
+    }
+
+    /// <summary>Detect failed (the engine reported an error, or the call threw): an unattended run ends with the error, a window shows the failed page.</summary>
+    public void DetectFailed(SetupStart start, int hresult, string? logPath)
+    {
+        _view.Start(start);
+        var result = SetupOutcome.Result(hresult, false, logPath);
+        if (_mode.Unattended)
+        {
+            End(result.ErrorCode);
+            return;
+        }
+
+        _view.Install();
+        _view.Done(result);
+        _exitCode = result.ErrorCode;
         Raise();
     }
 
@@ -314,6 +346,23 @@ internal sealed class SetupFlow
         Raise();
     }
 
+    /// <summary>
+    /// <see cref="AppliedAsync"/> for the engine's thread to start: an exception in it is logged and ends setup with an error instead of being lost, so a run
+    /// never waits for a result that cannot come.
+    /// </summary>
+    public async Task AppliedSafeAsync(int hresult, bool restartRequired, string? logPath)
+    {
+        try
+        {
+            await AppliedAsync(hresult, restartRequired, logPath).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log($"Showing the result failed: {ex}");
+            End(SetupOutcome.InstallFailure);
+        }
+    }
+
     /// <summary>The engine finished applying (or planning failed). Ends an unattended run; otherwise shows the final page and runs the finish checks.</summary>
     public async Task AppliedAsync(int hresult, bool restartRequired, string? logPath)
     {
@@ -346,16 +395,16 @@ internal sealed class SetupFlow
 
     private void AppliedCore(int hresult, bool restart, string? logPath)
     {
-        _ = AppliedAsync(hresult, restart, logPath);
+        _ = AppliedSafeAsync(hresult, restart, logPath);
     }
 
     private void Begin()
     {
         var operation = _view.Operation ?? SetupOperation.Install;
         _cancelRequested = false;
-        if (operation is SetupOperation.Install)
+        if (operation is not SetupOperation.Uninstall)
         {
-            var folder = InstallFolderRule.Normalize(_view.Folder);
+            var folder = InstallFolderRule.Normalize(_view.Folder, _allowedRoots);
             if (folder is null)
             {
                 // The default folder is always acceptable; a folder that got here some other way is not passed on.
@@ -369,9 +418,21 @@ internal sealed class SetupFlow
         _engine.Plan(operation);
     }
 
+    private string? InstalledFolder()
+    {
+        try
+        {
+            return InstallFolderRule.FromTrayCommand(_installedTrayCommand(), _allowedRoots);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private void ChooseFolder(string? text)
     {
-        var folder = InstallFolderRule.Normalize(text);
+        var folder = InstallFolderRule.Normalize(text, _allowedRoots);
         if (folder is null)
         {
             _view.ShowFolderProblem();
@@ -403,7 +464,7 @@ internal sealed class SetupFlow
 
     private void StartTray(bool pair)
     {
-        var folder = InstallFolderRule.Normalize(_view.Folder);
+        var folder = InstallFolderRule.Normalize(_view.Folder, _allowedRoots);
         if (folder is null)
         {
             return;

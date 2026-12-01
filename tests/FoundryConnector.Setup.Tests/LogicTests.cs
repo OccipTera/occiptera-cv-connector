@@ -246,14 +246,16 @@ public sealed class StepTrackerTests
 
 public sealed class InstallFolderRuleTests
 {
+    private static readonly string[] Roots = [@"C:\Program Files"];
+
     [Theory]
     [InlineData(@"C:\Program Files\Foundry Connector", @"C:\Program Files\Foundry Connector")]
-    [InlineData(@"  D:\Apps\Foundry\  ", @"D:\Apps\Foundry")]
-    [InlineData("D:/Apps/Foundry", @"D:\Apps\Foundry")]
-    [InlineData(@"c:\Foundry", @"c:\Foundry")]
+    [InlineData(@"  C:\Program Files\Apps\Foundry\  ", @"C:\Program Files\Apps\Foundry")]
+    [InlineData("C:/Program Files/Foundry", @"C:\Program Files\Foundry")]
+    [InlineData(@"c:\program files\Foundry", @"c:\program files\Foundry")]
     public void A_full_local_folder_is_accepted_without_a_trailing_separator(string typed, string expected)
     {
-        Assert.Equal(expected, InstallFolderRule.Normalize(typed));
+        Assert.Equal(expected, InstallFolderRule.Normalize(typed, Roots));
     }
 
     [Theory]
@@ -279,13 +281,13 @@ public sealed class InstallFolderRuleTests
     [InlineData(@"1:\Foundry")]
     public void Anything_else_is_refused(string? typed)
     {
-        Assert.Null(InstallFolderRule.Normalize(typed));
+        Assert.Null(InstallFolderRule.Normalize(typed, Roots));
     }
 
     [Fact]
     public void A_folder_longer_than_the_limit_is_refused()
     {
-        Assert.Null(InstallFolderRule.Normalize(@"C:\" + new string('a', InstallFolderRule.MaxLength)));
+        Assert.Null(InstallFolderRule.Normalize(@"C:\Program Files\" + new string('a', InstallFolderRule.MaxLength), Roots));
     }
 }
 
