@@ -37,11 +37,19 @@ public sealed class FakePipeClient : IConnectorPipeClient
         }
     }
 
-    public Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
+    /// <summary>When set, the status call waits for it before it answers (or throws): the service has not answered yet.</summary>
+    public Task? HoldStatus { get; set; }
+
+    public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
         Calls.Add("status");
+        if (HoldStatus is { } hold)
+        {
+            await hold;
+        }
+
         Check();
-        return Task.FromResult(Status);
+        return Status;
     }
 
     public Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
