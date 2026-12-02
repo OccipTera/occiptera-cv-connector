@@ -102,23 +102,18 @@ public sealed class RuntimeDownloadsEndToEndTests : IDisposable
         Assert.Equal(0, Status().DoneBytes);
         Assert.Single(_source.Requests); // the manifest is verified once, here, and never again
 
+        // Statuses are recorded each time a range is served, not by a timed poll: a poll can miss the short Downloading window on a
+        // loaded or differently scheduled machine. By the time a later range is asked for, earlier ranges have been counted.
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<RuntimeStatus>();
         _blob.OnRange = (path, _) =>
         {
             _clock.Advance(TimeSpan.FromMilliseconds(100)); // each 32-byte range takes a tenth of a second on the injected clock
+            seen.Enqueue(Status());
             return Task.CompletedTask;
         };
-        var seen = new List<RuntimeStatus>();
-        var watcher = Task.Run(async () =>
-        {
-            while (Status().Phase is not RuntimePhase.Ready)
-            {
-                seen.Add(Status());
-                await Task.Delay(1);
-            }
-        });
         await _downloads.DownloadAsync("tracking", CancellationToken.None);
         await WaitUntilAsync(() => Status().Phase == RuntimePhase.Ready);
-        await watcher;
+        seen.Enqueue(Status());
 
         var ready = Status();
         Assert.Equal((LayerBytes, LayerBytes, 0L), (ready.DoneBytes, ready.TotalBytes, ready.MissingBytes));
