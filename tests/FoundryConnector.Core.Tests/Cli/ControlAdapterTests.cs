@@ -285,6 +285,38 @@ public sealed class ControlAdapterTests : IDisposable
         Assert.Equal(1, count);
     }
 
+    [Fact]
+    public async Task Once_an_exit_has_begun_the_status_says_the_connector_is_shutting_down()
+    {
+        var control = NewShutdownControl(() => { });
+
+        await control.ShutdownAsync(CancellationToken.None);
+
+        var refused = await Assert.ThrowsAsync<ControlRefusedException>(() => control.GetStatusAsync(CancellationToken.None));
+        Assert.Equal(ControlMessages.ShuttingDown, refused.Message);
+    }
+
+    [Fact]
+    public async Task The_runs_limit_ends_the_wait_and_the_host_is_stopped_anyway()
+    {
+        // A run that never settles on its own: the short limit lets the host stop regardless.
+        var stopped = new TaskCompletionSource();
+        var control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", _address, development: false, _log)
+        {
+            StopHost = () => stopped.TrySetResult(),
+            ShutdownAnswerDelay = TimeSpan.FromMilliseconds(10),
+            ShutdownRunsLimit = TimeSpan.FromMilliseconds(50),
+        };
+
+        await control.ShutdownAsync(CancellationToken.None);
+
+        Assert.Same(stopped.Task, await Task.WhenAny(stopped.Task, Task.Delay(TimeSpan.FromSeconds(5))));
+    }
+
     private ControlAdapter NewShutdownControl(Action stopHost) => new(
         _loop, _api, _configStore, _secrets, _probe, "0.1.0",
         new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",

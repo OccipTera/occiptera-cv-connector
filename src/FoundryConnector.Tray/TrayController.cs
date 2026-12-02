@@ -115,6 +115,36 @@ public sealed class TrayController
 
     private const int StartPolls = 20;
 
+    /// <summary>A service that is exiting may take its runs' cancel grace (60 s) and more.</summary>
+    private const int ExitPolls = 400;
+
+    private async Task<bool> WaitForPipeToGoAsync(Func<TimeSpan, Task>? delay, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < ExitPolls; attempt++)
+        {
+            try
+            {
+                await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (ServiceNotRunningException)
+            {
+                return true;
+            }
+            catch (PipeCallFailedException ex) when (ex.Message != ControlMessages.ShuttingDown)
+            {
+                return false; // it is running normally after all
+            }
+            catch (PipeCallFailedException)
+            {
+                // still exiting
+            }
+
+            await (delay ?? (t => Task.Delay(t, cancellationToken)))(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Opening the application starts the service when it is stopped (after Exit, or a stop in Services). Starting a service needs an administrator, so it goes
     /// through the same fixed elevated <c>sc.exe start</c> as the window's "Start it": the person sees one prompt, and a refused prompt changes nothing.
@@ -133,6 +163,14 @@ public sealed class TrayController
         catch (ServiceNotRunningException)
         {
             // Stopped: start it below.
+        }
+        catch (PipeCallFailedException ex) when (ex.Message == ControlMessages.ShuttingDown)
+        {
+            // An exit is under way: the old service must be gone before a new one can be started, or the start would find it "running" and do nothing.
+            if (!await WaitForPipeToGoAsync(delay, cancellationToken).ConfigureAwait(false))
+            {
+                return ServiceStartResult.Failed;
+            }
         }
         catch (PipeCallFailedException)
         {

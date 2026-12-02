@@ -97,6 +97,7 @@ public sealed class WorkLoop : IAsyncDisposable
     private string? _lastError;
     private bool _updateRequired;
     private bool _stopRequested;
+    private volatile bool _exiting;
     private bool _disposed;
     private volatile IReadOnlyDictionary<string, RunInfo> _runInfo = new Dictionary<string, RunInfo>();
 
@@ -166,6 +167,12 @@ public sealed class WorkLoop : IAsyncDisposable
                 runs);
         }
     }
+
+    /// <summary>
+    /// The connector is about to exit: no new work is claimed and one that arrives late is put back in line, so the runs can be ended as stopped by the user
+    /// before the loop is told to stop. Nothing is written to the config: the person's pause setting is untouched.
+    /// </summary>
+    public void BeginExit() => _exiting = true;
 
     /// <summary>The tray's "Stop the current run": every run held is asked to cancel and ends as <c>user_stopped</c>.</summary>
     public void StopCurrentRun()
@@ -306,6 +313,12 @@ public sealed class WorkLoop : IAsyncDisposable
             return;
         }
 
+        if (_exiting)
+        {
+            await SafeDelayAsync(TimeSpan.FromSeconds(IdleTickSeconds), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (_config.Paused && _config.PausedUntil is { } pausedUntil && _clock.UtcNow >= pausedUntil)
         {
             // A pause with an end that has passed is over: both settings are cleared, so the status and the next start agree.
@@ -404,6 +417,14 @@ public sealed class WorkLoop : IAsyncDisposable
             ExpectedBundleVersions: _expectedBundles,
             ApiBaseUrl: new Uri(_config.ApiBaseUrl),
             Development: Development);
+
+        if (_exiting)
+        {
+            // Claimed just as the connector was exiting: back in line for another machine.
+            _log.Info($"the assignment for job {assignment.JobId} was not taken: the connector is exiting");
+            await ReleaseSafelyAsync(assignment.AttemptId, ReleaseReasons.ConnectorShutdown, cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         var verdict = _validator.Validate(assignment, context);
         if (!verdict.Ok)

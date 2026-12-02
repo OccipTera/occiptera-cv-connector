@@ -246,7 +246,7 @@ public sealed class TrayApp : IDisposable
     /// </summary>
     private async Task ExitAsync()
     {
-        if (_view?.Status is { } status && (status.CurrentRun is not null || status.Runs is { Count: > 0 }))
+        if (await RunMayBeGoingAsync())
         {
             var confirmed = ConfirmWindow.Ask(
                 _theme, null, "Exit Foundry Connector?",
@@ -260,6 +260,24 @@ public sealed class TrayApp : IDisposable
 
         await _controller.ExitAsync(CancellationToken.None);
         Application.Current.Shutdown();
+    }
+
+    /// <summary>A fresh status decides whether Exit asks first; when it cannot be read the person is asked, as a run may be going.</summary>
+    private async Task<bool> RunMayBeGoingAsync()
+    {
+        try
+        {
+            var status = await _controller.GetStatusAsync(CancellationToken.None);
+            return status.CurrentRun is not null || status.Runs is { Count: > 0 };
+        }
+        catch (ServiceNotRunningException)
+        {
+            return false; // nothing is running here
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return true;
+        }
     }
 
     /// <summary>The Start menu entry and <c>--open</c>: the application is being opened, so a stopped service is started first (one administrator prompt).</summary>

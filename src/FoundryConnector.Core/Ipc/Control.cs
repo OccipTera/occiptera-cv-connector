@@ -93,6 +93,12 @@ public sealed record StatusDto(
 /// The service refuses a request that was well formed, with a sentence for the person (an unknown run, a GPU that is not here). The dispatcher
 /// answers with exactly this text; nothing else an exception says ever crosses the pipe.
 /// </summary>
+public static class ControlMessages
+{
+    /// <summary>What the status says once an exit has begun: the service is still there but is going away, so a window must not treat it as running.</summary>
+    public const string ShuttingDown = "The connector is shutting down.";
+}
+
 public sealed class ControlRefusedException(string message) : Exception(message);
 
 public sealed record CheckResult(string Name, bool Passed, string? Fix);

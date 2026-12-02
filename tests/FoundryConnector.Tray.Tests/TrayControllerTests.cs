@@ -96,6 +96,50 @@ public sealed class TrayControllerTests
     }
 
     [Fact]
+    public async Task Opening_while_the_service_is_shutting_down_waits_for_it_to_go_and_then_starts_it()
+    {
+        var client = new FakePipeClient { FailWith = new PipeCallFailedException(ControlMessages.ShuttingDown) };
+        var starts = new List<ElevatedStart>();
+        var polls = 0;
+        var controller = new TrayController(client);
+
+        var result = await controller.EnsureServiceRunningAsync(
+            s =>
+            {
+                starts.Add(s);
+                client.FailWith = null;
+                return Task.FromResult(new ElevatedResult(ElevatedOutcome.Done));
+            },
+            @"C:\Windows\System32",
+            _ =>
+            {
+                // The service is still exiting for two polls, then its pipe is gone.
+                if (++polls == 2)
+                {
+                    client.FailWith = new ServiceNotRunningException();
+                }
+
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(ServiceStartResult.Started, result);
+        Assert.Single(starts);
+        Assert.True(polls >= 2);
+    }
+
+    [Fact]
+    public async Task Opening_with_a_service_that_refuses_for_another_reason_counts_as_running()
+    {
+        var client = new FakePipeClient { FailWith = new PipeCallFailedException("This account cannot control the connector.") };
+        var controller = new TrayController(client);
+
+        var result = await controller.EnsureServiceRunningAsync(
+            _ => throw new InvalidOperationException("must not start"), @"C:\Windows\System32");
+
+        Assert.Equal(ServiceStartResult.AlreadyRunning, result);
+    }
+
+    [Fact]
     public async Task Opening_with_a_refused_administrator_prompt_changes_nothing()
     {
         var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };

@@ -52,8 +52,15 @@ public sealed class ControlAdapter(
 
     private DateTimeOffset Now => clock?.UtcNow ?? DateTimeOffset.UtcNow;
 
+    private volatile bool _shuttingDown;
+
     public async Task<StatusDto> GetStatusAsync(CancellationToken cancellationToken)
     {
+        if (_shuttingDown)
+        {
+            throw new ControlRefusedException(ControlMessages.ShuttingDown);
+        }
+
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var gpus = await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = loop.Snapshot;
@@ -325,16 +332,24 @@ public sealed class ControlAdapter(
     public Task ShutdownAsync(CancellationToken cancellationToken)
     {
         log?.Info("the connector was asked to exit");
+        _shuttingDown = true;
+        // No new work from here on, before any run is ended, so nothing claimed late can slip in.
+        loop.BeginExit();
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(ShutdownAnswerDelay).ConfigureAwait(false);
-                loop.StopCurrentRun();
                 var limit = Now + ShutdownRunsLimit;
                 while ((loop.Snapshot.Runs ?? []).Count > 0 && Now < limit)
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+                    // Idempotent: a run that arrived between two looks is stopped by the next one.
+                    if ((loop.Snapshot.Runs ?? []).Any(r => !r.Stopping))
+                    {
+                        loop.StopCurrentRun();
+                    }
+
+                    await Task.Delay(TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
