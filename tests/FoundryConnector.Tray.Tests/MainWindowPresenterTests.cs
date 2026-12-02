@@ -200,4 +200,107 @@ public sealed class MainWindowPresenterTests
         Assert.Equal("Detaching could not start: the connector's program was not found next to this window.", missing);
         Assert.Equal("Starting the service did not finish (code 5). See the connector's log, or run `foundry-connector doctor`.", failed);
     }
+
+    private static ActivitySpec Spec(string key) => new(
+        key,
+        $"Running {key}...",
+        $"The running detail for {key}",
+        $"The running footer for {key}",
+        $"Done {key}",
+        $"The done detail for {key}",
+        $"Failed {key}");
+
+    [Fact]
+    public async Task RunAsync_sets_the_current_action_while_the_work_runs_and_marks_it_done()
+    {
+        var (presenter, _) = Make();
+        var gate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var task = presenter.RunAsync(Spec("pause"), () => gate.Task);
+
+        Assert.Equal(ActivityPhase.Running, presenter.Activity.Current!.Phase);
+        Assert.True(presenter.Activity.IsRunning("pause"));
+        Assert.Equal(BellState.Busy, presenter.Activity.View().Bell);
+
+        gate.SetResult(null);
+        var outcome = await task;
+
+        Assert.NotNull(outcome);
+        Assert.Null(outcome!.Problem);
+        Assert.Equal(ActivityPhase.Done, presenter.Activity.Current!.Phase);
+        Assert.False(presenter.Activity.IsRunning("pause"));
+    }
+
+    [Fact]
+    public async Task RunAsync_ignores_a_second_call_with_the_same_key_while_running()
+    {
+        var (presenter, _) = Make();
+        var gate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workCount = 0;
+
+        var first = presenter.RunAsync(Spec("pause"), async () =>
+        {
+            workCount++;
+            await gate.Task;
+            return null;
+        });
+
+        var second = await presenter.RunAsync(Spec("pause"), async () =>
+        {
+            workCount++;
+            return null;
+        });
+
+        Assert.Null(second);
+        Assert.Equal(1, workCount);
+
+        gate.SetResult(null);
+        var outcome = await first;
+        Assert.NotNull(outcome);
+        Assert.Equal(1, workCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_with_a_refusal_marks_it_failed_with_the_sentence_and_returns_it()
+    {
+        var (presenter, _) = Make();
+
+        var outcome = await presenter.RunAsync(Spec("pause"), () => Task.FromResult<string?>("That job is no longer running here."));
+
+        Assert.NotNull(outcome);
+        Assert.Equal("That job is no longer running here.", outcome!.Problem);
+        Assert.Equal(ActivityPhase.Failed, presenter.Activity.Current!.Phase);
+        Assert.Equal("That job is no longer running here.", presenter.Activity.Current!.Problem);
+        Assert.True(presenter.Activity.View().CanRetry);
+        Assert.False(presenter.Activity.IsRunning("pause"));
+    }
+
+    [Fact]
+    public async Task RunAsync_when_the_work_throws_marks_it_failed_and_rethrows_and_frees_the_key()
+    {
+        var (presenter, _) = Make();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => presenter.RunAsync(Spec("pause"), () => throw new InvalidOperationException("boom")));
+
+        Assert.False(presenter.Activity.IsRunning("pause"));
+        Assert.Equal(ActivityPhase.Failed, presenter.Activity.Current!.Phase);
+        Assert.Equal("The window could not finish that. See the window's log.", presenter.Activity.Current!.Problem);
+    }
+
+    [Fact]
+    public async Task RunAsync_allows_the_same_action_again_after_it_finished()
+    {
+        var (presenter, _) = Make();
+
+        var first = await presenter.RunAsync(Spec("pause"), () => Task.FromResult<string?>(null));
+        Assert.NotNull(first);
+
+        var second = await presenter.RunAsync(Spec("pause"), () => Task.FromResult<string?>(null));
+
+        Assert.NotNull(second);
+        Assert.Null(second!.Problem);
+        Assert.Equal(ActivityPhase.Done, presenter.Activity.Current!.Phase);
+        Assert.False(presenter.Activity.IsRunning("pause"));
+    }
 }

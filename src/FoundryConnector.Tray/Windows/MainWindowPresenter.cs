@@ -20,6 +20,9 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
     /// <summary>The runtimes that finished while the window was open, for the downloads popup.</summary>
     public DownloadsTracker Downloads { get; } = downloads ?? new DownloadsTracker();
 
+    /// <summary>What the window is doing right now, for the bell, the popup and the repeat-click guard.</summary>
+    public ActivityTracker Activity { get; } = new();
+
     /// <summary>The service's last status, or null before the first answer and while the service is down.</summary>
     public StatusDto? LastStatus { get; private set; }
 
@@ -117,6 +120,32 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
         _ => $"{doing} did not finish (code {result.ExitCode}). See the connector's log, or run `foundry-connector doctor`.",
     };
 
+    /// <summary>
+    /// Runs one action of the window under the activity tracker: ignored (null) while one with the same key is still running, otherwise the answer is the
+    /// service's sentence or null. The work may be a pipe call or a longer chain (the elevated unpair, and later its server call): the activity lasts as long as it does.
+    /// </summary>
+    public async Task<ActivityOutcome?> RunAsync(ActivitySpec spec, Func<Task<string?>> work)
+    {
+        if (Activity.Begin(spec) is not { } action)
+        {
+            return null;
+        }
+
+        string? problem;
+        try
+        {
+            problem = await work().ConfigureAwait(true);
+        }
+        catch
+        {
+            Activity.Complete(action, "The window could not finish that. See the window's log.");
+            throw;
+        }
+
+        Activity.Complete(action, problem);
+        return new ActivityOutcome(problem);
+    }
+
     private static async Task<string?> Do(Func<Task> action)
     {
         try
@@ -134,3 +163,6 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
         }
     }
 }
+
+/// <summary>How an action run by <see cref="MainWindowPresenter.RunAsync"/> ended: the service's sentence when it was refused, null when it worked.</summary>
+public sealed record ActivityOutcome(string? Problem);

@@ -52,11 +52,18 @@ public sealed class FakePipeClient : IConnectorPipeClient
         return Status;
     }
 
-    public Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
+    /// <summary>When set, a pause call waits for it before it answers: the service is slow to take the pause.</summary>
+    public Task? HoldPause { get; set; }
+
+    public async Task PauseAsync(DateTimeOffset? until, CancellationToken cancellationToken)
     {
         Calls.Add(until is null ? "pause" : $"pause:{until:O}");
+        if (HoldPause is { } hold)
+        {
+            await hold;
+        }
+
         Check();
-        return Task.CompletedTask;
     }
 
     public Task ResumeAsync(CancellationToken cancellationToken)
