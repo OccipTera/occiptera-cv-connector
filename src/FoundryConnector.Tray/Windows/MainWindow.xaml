@@ -60,10 +60,8 @@
               <TextBlock x:Name="PillText" Margin="6,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
           </Border>
-          <Border x:Name="PillSkeleton" Width="86" Height="24" CornerRadius="12" Margin="10,0,0,0" Background="{DynamicResource Sunken}" />
         </StackPanel>
         <TextBlock x:Name="AccountText" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}" Visibility="Collapsed" />
-        <Border x:Name="AccountSkeleton" Width="260" Height="12" CornerRadius="4" Margin="0,10,0,0" HorizontalAlignment="Left" Background="{DynamicResource Sunken}" />
       </StackPanel>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -109,7 +107,7 @@
     <!-- The notice band and the small inline message: built from the view in code. -->
     <StackPanel x:Name="Bands" Grid.Row="1" Margin="20,0,20,0" AutomationProperties.LiveSetting="Polite" />
 
-    <!-- The three cards, or the pairing hero, or the skeleton before the first answer. -->
+    <!-- The three cards, or the pairing hero, or the loader before the first answer. -->
     <ScrollViewer x:Name="CardsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
       <StackPanel x:Name="CardsPanel" Margin="20,0,20,16">
         <Border x:Name="ResourcesCard" Style="{StaticResource Card}">
@@ -174,7 +172,7 @@
       </StackPanel>
     </StackPanel>
 
-    <StackPanel x:Name="Skeleton" Grid.Row="2" Margin="20,0,20,16" AutomationProperties.Name="Loading" />
+    <ui:Loader x:Name="LoadingLoader" Grid.Row="2" Width="96" Height="96" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,40" AutomationProperties.Name="Loading" />
 
     <!-- The window dims behind the downloads popup (the header stays clear). -->
     <Border x:Name="Scrim" Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource Scrim}" Visibility="Collapsed" IsHitTestVisible="False" />

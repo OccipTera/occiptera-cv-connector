@@ -58,7 +58,6 @@ public partial class MainWindow : Window
         _host = host;
         theme.Attach(this);
 
-        BuildSkeleton();
         BuildMenus();
         WireEvents();
 
@@ -214,7 +213,6 @@ public partial class MainWindow : Window
         AccountText.Text = view.Header.Account;
         StatePill.Visibility = Visibility.Visible;
         AccountText.Visibility = Visibility.Visible;
-        PillSkeleton.Visibility = AccountSkeleton.Visibility = Visibility.Collapsed;
         Title = $"{view.Header.MachineName} - Foundry Connector";
 
         DownloadsButton.Visibility = hero ? Visibility.Collapsed : Visibility.Visible;
@@ -233,8 +231,7 @@ public partial class MainWindow : Window
         if (!_firstViewShown)
         {
             _firstViewShown = true;
-            Skeleton.Visibility = Visibility.Collapsed;
-            Skeleton.Children.Clear();
+            LoadingLoader.Visibility = Visibility.Collapsed;
         }
 
         Hero.Visibility = hero ? Visibility.Visible : Visibility.Collapsed;
@@ -798,62 +795,5 @@ public partial class MainWindow : Window
             button.ClearValue(BorderBrushProperty);
             button.ClearValue(ForegroundProperty);
         }
-    }
-
-    // ----- the skeleton before the first answer -----
-
-    private void BuildSkeleton()
-    {
-        foreach (var (title, glyph, rows) in new[] { ("Resources", "cpu", 2), ("Jobs on this computer", "activity", 1), ("Runtimes", "download", 2) })
-        {
-            var stack = new StackPanel();
-            var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 9, 16, 9) };
-            header.Children.Add(Ui.Icon(glyph, 16, "TextMuted"));
-            var heading = Ui.Text(title, 14, semibold: true);
-            heading.Margin = new Thickness(8, 0, 0, 0);
-            header.Children.Add(heading);
-            stack.Children.Add(header);
-            for (var i = 0; i < rows; i++)
-            {
-                stack.Children.Add(SkeletonRow());
-            }
-
-            Skeleton.Children.Add(new Border
-            {
-                Style = (Style)FindResource("Card"),
-                Margin = new Thickness(0, Skeleton.Children.Count == 0 ? 0 : 12, 0, 0),
-                Child = stack,
-            });
-        }
-    }
-
-    private static Border SkeletonRow()
-    {
-        var grid = Ui.Columns(Ui.Auto, Ui.Star, Ui.Auto);
-        Ui.In(grid, SkeletonBlock(32, 32, 8), 0);
-        var text = new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(SkeletonBlock(220, 14, 4));
-        var second = SkeletonBlock(320, 11, 4);
-        second.Margin = new Thickness(0, 7, 0, 0);
-        text.Children.Add(second);
-        Ui.In(grid, text, 1);
-        Ui.In(grid, SkeletonBlock(120, 14, 4), 2);
-        return Ui.RowFrame(grid);
-    }
-
-    private static Border SkeletonBlock(double width, double height, double radius)
-    {
-        var block = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(radius), HorizontalAlignment = HorizontalAlignment.Left };
-        block.SetResourceReference(Border.BackgroundProperty, "Sunken");
-        if (SystemParameters.ClientAreaAnimation)
-        {
-            block.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.45, 1, TimeSpan.FromSeconds(0.7))
-            {
-                AutoReverse = true,
-                RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
-            });
-        }
-
-        return block;
     }
 }
