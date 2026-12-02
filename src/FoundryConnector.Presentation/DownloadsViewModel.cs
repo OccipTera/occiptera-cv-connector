@@ -73,6 +73,9 @@ public sealed class DownloadsViewModel
             .ToList();
     }
 
+    /// <summary>Shown in place of the speed while there is none to show yet, so a downloading row always has a speed part.</summary>
+    public const string MeasuringSpeed = "Measuring speed...";
+
     private static string Title(RuntimeStatus runtime) =>
         $"{Format.Capitalise(runtime.Role)} runtime {runtime.Version}";
 
@@ -85,14 +88,14 @@ public sealed class DownloadsViewModel
         {
             RuntimePhase.Downloading or RuntimePhase.Updating =>
                 $"{Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)}"
-                + (runtime.BytesPerSecond > 0 ? $" · {Format.Speed(runtime.BytesPerSecond)}" : string.Empty)
+                + $" · {(runtime.BytesPerSecond > 0 ? Format.Speed(runtime.BytesPerSecond) : MeasuringSpeed)}"
                 + (TimeLeft(runtime) is { } left ? $" · {left}" : string.Empty),
 
             RuntimePhase.Queued => "Waiting",
             RuntimePhase.Paused => $"Paused at {Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)}",
             RuntimePhase.Verifying => "Checking the download...",
             RuntimePhase.Failed => runtime.Problem is { Length: > 0 }
-                ? $"The download failed: {runtime.Problem}. It resumes from {Format.Gb(runtime.DoneBytes)}."
+                ? $"The download failed: {runtime.Problem.TrimEnd('.', ' ')}. It resumes from {Format.Gb(runtime.DoneBytes)}."
                 : $"The download failed. It resumes from {Format.Gb(runtime.DoneBytes)}.",
             _ => throw new ArgumentOutOfRangeException(nameof(runtime), runtime.Phase, "Unknown download phase."),
         };

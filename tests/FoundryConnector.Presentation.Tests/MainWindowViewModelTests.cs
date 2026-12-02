@@ -43,7 +43,8 @@ public sealed class MainWindowViewModelTests
         long totalBytes = 0,
         long missingBytes = 0,
         string? waitingJobKind = null,
-        string? problem = null) => new(role, version, phase, doneBytes, totalBytes, missingBytes, 0, waitingJobKind, problem);
+        string? problem = null,
+        long bytesPerSecond = 0) => new(role, version, phase, doneBytes, totalBytes, missingBytes, bytesPerSecond, waitingJobKind, problem);
 
     private static string At(DateTimeOffset local) =>
         TimeZoneInfo.ConvertTime(local, TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
@@ -105,6 +106,32 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public void A_downloading_runtime_shows_its_speed_and_time_left()
+    {
+        var gb = 1024L * 1024 * 1024;
+        var view = new MainWindowViewModel(Status(
+            ConnectorState.Busy,
+            runtimes: [Runtime("training", "1.2.0", RuntimePhase.Downloading, gb, 3 * gb, bytesPerSecond: 20L * 1024 * 1024)]));
+
+        Assert.Equal("Downloading · 1.0 of 3.0 GB · 33% · 20.0 MB/s · about 2 min left", view.Runtimes[0].StatusText);
+    }
+
+    [Fact]
+    public void A_queued_runtime_says_waiting_and_a_checked_one_says_so()
+    {
+        var gb = 1024L * 1024 * 1024;
+        var view = new MainWindowViewModel(Status(
+            ConnectorState.Busy,
+            runtimes: [
+                Runtime("tracking", "1.4.0", RuntimePhase.Queued, 0, 3 * gb),
+                Runtime("training", "1.2.0", RuntimePhase.Verifying, 3 * gb, 3 * gb),
+            ]));
+
+        Assert.StartsWith("Waiting · ", view.Runtimes[0].StatusText, StringComparison.Ordinal);
+        Assert.StartsWith("Checking the download...", view.Runtimes[1].StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Busy_shows_the_running_and_preparing_jobs_the_gpus_and_the_download_in_the_mock_s_words()
     {
         var view = new MainWindowViewModel(Status(
@@ -161,7 +188,7 @@ public sealed class MainWindowViewModelTests
 
         var runtime = view.Runtimes[1];
         Assert.Equal("Training runtime 1.2.0", runtime.Name);
-        Assert.Equal("Downloading · 0.2 of 0.5 GB · 38%", runtime.StatusText);
+        Assert.Equal("Downloading · 0.2 of 0.5 GB · 38% · Measuring speed...", runtime.StatusText);
         Assert.Equal("downloading", runtime.StatusKey);
         Assert.Equal(202958643 * 100.0 / 536870912, runtime.Percent);
         Assert.False(runtime.CanDownload);

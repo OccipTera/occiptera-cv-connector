@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -8,24 +9,30 @@ using FoundryConnector.Platform;
 namespace FoundryConnector.Runtime.Native;
 
 /// <summary>
-/// Downloads one layer into <c>{sha256}.part</c> and verifies it (02 section 4, 04 section 6). The file is fetched in 32 MiB ranges,
-/// a few at a time, and the ranges are appended in order: a dropped connection resumes from the bytes already on disk, and a link that
+/// Downloads one layer into <c>{sha256}.part</c> and verifies it (02 section 4, 04 section 6). The file is fetched in 8 MiB ranges,
+/// eight in flight at a time (a sliding window, not slices), each written at its own place: a dropped connection resumes from the bytes already on disk, and a link that
 /// expires mid-download (a 403 or 401 from the blob host on a link that was valid) is replaced once per expiry by asking for a fresh
 /// one. Transient answers (5xx, timeouts, dropped connections) are retried with backoff through the clock. Nothing that names a link
 /// or its query string is ever put in an exception message.
 /// <para>
-/// Beside the part, <c>{sha256}.part.ok</c> holds the count of contiguous bytes known to be written (design 25 section 4.6), flushed after each
-/// slice. Ranges run in parallel, so a stop can leave a range finished past one that did not: on any failure or cancel the part is cut back to the
+/// Beside the part, <c>{sha256}.part.ok</c> holds the count of contiguous bytes known to be written (design 25 section 4.6), flushed as the ranges finish in order
+/// (at most once a second). Ranges run in parallel, so a stop can leave a range finished past one that did not: on any failure or cancel the part is cut back to the
 /// contiguous bytes, and a resume, in the same run or after a restart, starts from the checkpoint and never from a hole.
 /// </para>
 /// </summary>
 public sealed class LayerDownloader
 {
-    /// <summary>The size of one ranged GET.</summary>
-    public const int RangeBytes = 32 * 1024 * 1024;
+    /// <summary>The size of one ranged GET. Small enough that a slow range is soon replaced by the next, large enough that a request is cheap beside its bytes.</summary>
+    public const int RangeBytes = 8 * 1024 * 1024;
 
-    /// <summary>The most ranges in flight at once.</summary>
-    public const int DefaultMaxParallel = 4;
+    /// <summary>The ranges kept in flight at once (a new one starts as soon as any finishes).</summary>
+    public const int DefaultMaxParallel = 8;
+
+    /// <summary>The progress callback is called at most this often while bytes arrive (and when a range ends).</summary>
+    public static readonly TimeSpan ProgressEvery = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The checkpoint is flushed at most this often.</summary>
+    public static readonly TimeSpan CheckpointEvery = TimeSpan.FromSeconds(1);
 
     private const int MaxRetries = 3;
 
@@ -107,7 +114,7 @@ public sealed class LayerDownloader
     /// <summary>
     /// The layer's bytes at <paramref name="partPath"/>, checked against the manifest's digest and size.
     /// <paramref name="freshUrl"/> is called for the first link and again once per expiry; <paramref name="progress"/> reports the
-    /// bytes on disk.
+    /// bytes received so far (at most every <see cref="ProgressEvery"/>, and when a range ends), so a speed can be measured from it.
     /// </summary>
     public async Task DownloadAsync(
         string partPath, BundleLayer layer, Func<Task<string>> freshUrl, IProgress<long>? progress, CancellationToken cancellationToken)
@@ -139,21 +146,24 @@ public sealed class LayerDownloader
             DeleteCheckpoint(partPath);
         }
 
-        var slice = new SliceState();
+        Transfer? transfer = null;
         try
         {
             while (done < layer.SizeBytes)
             {
-                slice.ContiguousEnd = done;
+                transfer = new Transfer(done, layer.SizeBytes, _rangeBytes, progress);
                 try
                 {
-                    done += await DownloadSliceAsync(url, done, layer.SizeBytes, partPath, progress, slice, cancellationToken).ConfigureAwait(false);
+                    await RunWindowAsync(url, transfer, partPath, cancellationToken).ConfigureAwait(false);
+                    done = layer.SizeBytes;
                     WriteCheckpoint(partPath, done);
                 }
                 catch (ExpiredLinkException)
                 {
                     // The link that was valid has expired: ask for a fresh one and carry on from the contiguous bytes on disk.
-                    done = Math.Max(done, slice.ContiguousEnd);
+                    done = Math.Max(done, transfer.ContiguousEnd());
+                    TruncateTo(partPath, done);
+                    WriteCheckpoint(partPath, done);
                     url = await freshUrl().ConfigureAwait(false);
                 }
 
@@ -162,10 +172,11 @@ public sealed class LayerDownloader
         }
         catch
         {
-            // A cancel or a failure; every range in flight has stopped by now. Keep the bytes that are contiguous from the start, cut what follows,
-            // and say so in the checkpoint: a range that finished after a gap is discarded, so a resume never trusts a hole. A part that was
-            // deleted (the server's answer showed it was not the layer) leaves no checkpoint behind either.
-            var keep = Math.Max(done, slice.ContiguousEnd);
+            // A cancel or a failure; every range in flight has stopped by now. Keep the bytes that are contiguous from the start, including what
+            // the range at the front had written when it stopped, cut what follows, and say so in the checkpoint: a range that finished after a gap
+            // is discarded, so a resume never trusts a hole. A part that was deleted (the server's answer showed it was not the layer) leaves no
+            // checkpoint behind either.
+            var keep = Math.Max(done, transfer?.ContiguousEnd() ?? done);
             if (File.Exists(partPath))
             {
                 TruncateTo(partPath, keep);
@@ -187,6 +198,7 @@ public sealed class LayerDownloader
             throw;
         }
 
+        transfer?.ReportNow();
         try
         {
             await LayerVerifier.VerifyFileAsync(partPath, layer, cancellationToken).ConfigureAwait(false);
@@ -206,109 +218,71 @@ public sealed class LayerDownloader
         }
     }
 
-    /// <summary>Fetches the next slice of the layer, in parallel ranges, and returns the bytes it appended to the file.</summary>
-    private async Task<long> DownloadSliceAsync(
-        string url, long done, long total, string partPath, IProgress<long>? progress, SliceState state, CancellationToken cancellationToken)
+    /// <summary>
+    /// Fetches the rest of the layer as a sliding window: <c>maxParallel</c> ranges are in flight at all times, and a new one starts the moment any
+    /// finishes, so one slow range never idles the other connections. The checkpoint follows the contiguous end as ranges finish in order.
+    /// </summary>
+    private async Task RunWindowAsync(string url, Transfer transfer, string partPath, CancellationToken cancellationToken)
     {
-        var end = Math.Min(done + (long)_maxParallel * _rangeBytes, total);
-        var ranges = new List<(long Start, long Finish)>();
-        for (var start = done; start < end; start += _rangeBytes)
-        {
-            ranges.Add((start, Math.Min(start + _rangeBytes, total)));
-        }
-
-        var results = new (long Bytes, bool Complete) [ranges.Count];
-        var all = new List<Task<(long Bytes, bool Complete)>>();
-        var pending = new Queue<(int Index, Task<(long Bytes, bool Complete)> Task)>();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var inFlight = new List<(int Index, Task<bool> Task)>();
+        var next = 0;
+        var wrongBytes = false;
         try
         {
-            for (var i = 0; i < ranges.Count; i++)
+            while (true)
             {
-                var (start, finish) = ranges[i];
-                var fetch = FetchRangeAsync(url, start, finish, partPath, progress, cancellationToken);
-                all.Add(fetch);
-                pending.Enqueue((i, fetch));
-                if (pending.Count == _maxParallel)
+                while (inFlight.Count < _maxParallel && next < transfer.RangeCount)
                 {
-                    await AwaitNextAsync(pending, results).ConfigureAwait(false);
+                    var index = next++;
+                    inFlight.Add((index, FetchRangeAsync(url, transfer, index, partPath, stop.Token)));
                 }
-            }
 
-            while (pending.Count > 0)
-            {
-                await AwaitNextAsync(pending, results).ConfigureAwait(false);
+                if (inFlight.Count == 0)
+                {
+                    break;
+                }
+
+                var finished = await Task.WhenAny(inFlight.Select(f => f.Task)).ConfigureAwait(false);
+                var entry = inFlight.First(f => ReferenceEquals(f.Task, finished));
+                inFlight.Remove(entry);
+                if (!await finished.ConfigureAwait(false))
+                {
+                    wrongBytes = true;
+                    throw new BundleInvalidException("the blob store answered a range it should not have");
+                }
+
+                transfer.Complete(entry.Index);
+                transfer.ReportNow();
+                if (transfer.CheckpointDue())
+                {
+                    WriteCheckpoint(partPath, transfer.CompletedEnd());
+                }
             }
         }
         catch
         {
             // Ranges still in flight must have stopped writing before the caller touches the file again.
-            await Task.WhenAll(pending.Select(p => p.Task)).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
-            // The bytes that are certain: the ranges that finished, counted from the start of this slice up to the first one that did not.
-            var contiguous = done;
-            for (var i = 0; i < all.Count && all[i].IsCompletedSuccessfully && all[i].Result.Complete; i++)
-            {
-                contiguous = ranges[i].Finish;
-            }
-
-            state.ContiguousEnd = contiguous;
-            throw;
-        }
-
-        for (var i = 0; i < ranges.Count; i++)
-        {
-            if (!results[i].Complete)
+            await stop.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(inFlight.Select(f => f.Task)).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+            if (wrongBytes)
             {
                 // The server answered a range it should not have: the bytes on disk are not the layer. Start over.
                 new FileInfo(partPath).Delete();
-                throw new BundleInvalidException("the blob store answered a range it should not have");
             }
-        }
 
-        return end - done;
+            throw;
+        }
     }
 
-    private static async Task AwaitNextAsync(
-        Queue<(int Index, Task<(long Bytes, bool Complete)> Task)> pending, (long Bytes, bool Complete)[] results)
-    {
-        var first = await Task.WhenAny(pending.Select(p => p.Task).ToArray()).ConfigureAwait(false);
-        var kept = new Queue<(int Index, Task<(long Bytes, bool Complete)> Task)>();
-        var index = -1;
-        foreach (var p in pending)
-        {
-            if (ReferenceEquals(p.Task, first))
-            {
-                index = p.Index;
-            }
-            else
-            {
-                kept.Enqueue(p);
-            }
-        }
-
-        pending.Clear();
-        foreach (var p in kept)
-        {
-            pending.Enqueue(p);
-        }
-
-        results[index] = await first.ConfigureAwait(false);
-    }
-
-    private async Task<(long Bytes, bool Complete)> FetchRangeAsync(
-        string url, long start, long finish, string partPath, IProgress<long>? progress, CancellationToken cancellationToken)
+    private async Task<bool> FetchRangeAsync(string url, Transfer transfer, int index, string partPath, CancellationToken cancellationToken)
     {
         var attempt = 0;
         while (true)
         {
             try
             {
-                var (bytes, complete) = await FetchRangeOnceAsync(url, start, finish, partPath, cancellationToken).ConfigureAwait(false);
-                if (complete)
-                {
-                    progress?.Report(new FileInfo(partPath).Length);
-                }
-
-                return (bytes, complete);
+                return await FetchRangeOnceAsync(url, transfer, index, partPath, cancellationToken).ConfigureAwait(false);
             }
             catch (ExpiredLinkException)
             {
@@ -317,6 +291,8 @@ public sealed class LayerDownloader
             catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException
                 && !cancellationToken.IsCancellationRequested)
             {
+                // What this attempt received is not counted twice: the retry fetches the whole range again.
+                transfer.Rewind(index);
                 if (attempt >= MaxRetries)
                 {
                     throw new BundleInvalidException("the layer could not be downloaded");
@@ -328,9 +304,9 @@ public sealed class LayerDownloader
         }
     }
 
-    private async Task<(long Bytes, bool Complete)> FetchRangeOnceAsync(
-        string url, long start, long finish, string partPath, CancellationToken cancellationToken)
+    private async Task<bool> FetchRangeOnceAsync(string url, Transfer transfer, int index, string partPath, CancellationToken cancellationToken)
     {
+        var (start, finish) = transfer.RangeOf(index);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url));
         request.Headers.Range = new RangeHeaderValue(start, finish - 1);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
@@ -343,7 +319,7 @@ public sealed class LayerDownloader
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
             // The server says it holds nothing past this start: the bytes on disk are not the layer.
-            return (0, false);
+            return false;
         }
 
         if (!response.IsSuccessStatusCode)
@@ -367,13 +343,14 @@ public sealed class LayerDownloader
         if (actualStart != start)
         {
             // The bytes would land in the wrong place: the file on disk is not the layer.
-            return (0, false);
+            return false;
         }
 
         var expected = finish - start;
         var received = 0L;
-        // Several ranges write to the same file at once: they may share it, and each writes only its own slice.
-        await using var stream = new FileStream(partPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite, 1 << 20, useAsync: true);
+        // Several ranges write to the same file at once: they may share it, and each writes only its own slice. The stream is not buffered, so
+        // what the transfer counts as written has been handed to the file when it is counted.
+        await using var stream = new FileStream(partPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite, 1, useAsync: true);
         stream.Seek(start, SeekOrigin.Begin);
         var buffer = new byte[256 * 1024];
         await using var content = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -389,10 +366,11 @@ public sealed class LayerDownloader
             if (received > expected)
             {
                 // More bytes than the range asked for: the file on disk is not the layer.
-                return (0, false);
+                return false;
             }
 
             await stream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            transfer.Wrote(index, read);
         }
 
         if (received != expected)
@@ -401,13 +379,141 @@ public sealed class LayerDownloader
             throw new HttpRequestException("the connection dropped");
         }
 
-        return (received, true);
+        return true;
     }
 
-    /// <summary>Where the contiguous bytes of the slice in flight end; set when a slice fails, so the caller keeps exactly those.</summary>
-    private sealed class SliceState
+    /// <summary>
+    /// One run of the window over the bytes from <c>start</c> to the end of the layer: which ranges have finished, how much the others have
+    /// written, the bytes received (the progress), and when progress and the checkpoint were last written.
+    /// </summary>
+    private sealed class Transfer
     {
-        public long ContiguousEnd { get; set; }
+        private readonly object _gate = new();
+        private readonly long _start;
+        private readonly long _total;
+        private readonly long _rangeBytes;
+        private readonly IProgress<long>? _progress;
+        private readonly bool[] _complete;
+        private readonly long[] _written;
+        private long _received;
+        private long _lastReport = long.MinValue;
+        private long _lastCheckpoint = Stopwatch.GetTimestamp();
+
+        public Transfer(long start, long total, long rangeBytes, IProgress<long>? progress)
+        {
+            _start = start;
+            _total = total;
+            _rangeBytes = rangeBytes;
+            _progress = progress;
+            RangeCount = (int)((total - start + rangeBytes - 1) / rangeBytes);
+            _complete = new bool[RangeCount];
+            _written = new long[RangeCount];
+            _received = start;
+        }
+
+        public int RangeCount { get; }
+
+        public (long Start, long Finish) RangeOf(int index)
+        {
+            var from = _start + index * _rangeBytes;
+            return (from, Math.Min(from + _rangeBytes, _total));
+        }
+
+        /// <summary>Counts bytes of a range that are written; reports them when the last report is old enough.</summary>
+        public void Wrote(int index, int bytes)
+        {
+            lock (_gate)
+            {
+                _written[index] += bytes;
+                _received += bytes;
+                ReportLocked(force: false);
+            }
+        }
+
+        /// <summary>Forgets what a failed attempt at a range wrote: the retry fetches it again.</summary>
+        public void Rewind(int index)
+        {
+            lock (_gate)
+            {
+                _received -= _written[index];
+                _written[index] = 0;
+            }
+        }
+
+        public void Complete(int index)
+        {
+            lock (_gate)
+            {
+                _complete[index] = true;
+            }
+        }
+
+        public void ReportNow()
+        {
+            lock (_gate)
+            {
+                ReportLocked(force: true);
+            }
+        }
+
+        /// <summary>True at most once a second: a flush to disk for every finished range would cost more than it saves.</summary>
+        public bool CheckpointDue()
+        {
+            lock (_gate)
+            {
+                var now = Stopwatch.GetTimestamp();
+                if (Stopwatch.GetElapsedTime(_lastCheckpoint, now) < CheckpointEvery)
+                {
+                    return false;
+                }
+
+                _lastCheckpoint = now;
+                return true;
+            }
+        }
+
+        /// <summary>The end of the ranges that finished one after the other from the start.</summary>
+        public long CompletedEnd()
+        {
+            lock (_gate)
+            {
+                var i = 0;
+                while (i < RangeCount && _complete[i])
+                {
+                    i++;
+                }
+
+                return i == RangeCount ? _total : _start + i * _rangeBytes;
+            }
+        }
+
+        /// <summary>The end of the bytes that are on disk without a hole: the finished ranges from the start, and what the range after them has written.</summary>
+        public long ContiguousEnd()
+        {
+            lock (_gate)
+            {
+                // A range that has written all its bytes counts as finished even if the loop has not marked it yet.
+                var i = 0;
+                while (i < RangeCount && (_complete[i] || _written[i] >= RangeOf(i).Finish - RangeOf(i).Start))
+                {
+                    i++;
+                }
+
+                return i == RangeCount ? _total : _start + i * _rangeBytes + _written[i];
+            }
+        }
+
+        private void ReportLocked(bool force)
+        {
+            var now = Stopwatch.GetTimestamp();
+            if (!force && _lastReport != long.MinValue && Stopwatch.GetElapsedTime(_lastReport, now) < ProgressEvery)
+            {
+                return;
+            }
+
+            _lastReport = now;
+            _progress?.Report(_received);
+        }
     }
 
     private sealed class ExpiredLinkException : Exception;

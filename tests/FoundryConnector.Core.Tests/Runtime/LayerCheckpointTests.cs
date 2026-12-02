@@ -113,14 +113,13 @@ public sealed class LayerCheckpointTests : IDisposable
         _handler.HoldStarts.Add(2 * Range); // the third range (index 2) never finishes; ranges 0, 1 and 3 do
         var part = Part("cancel.part");
         using var cancel = new CancellationTokenSource();
-        var finishedRanges = 0;
 
         var error = await Record.ExceptionAsync(() => Downloader().DownloadAsync(part, LayerOf(content), () => Task.FromResult(Url),
-            new CallbackProgress(_ =>
+            new CallbackProgress(received =>
             {
-                if (Interlocked.Increment(ref finishedRanges) == 3)
+                if (received >= 3 * Range)
                 {
-                    cancel.Cancel(); // ranges 0, 1 and 3 are done, and range 2 is still waiting
+                    cancel.Cancel(); // ranges 0, 1 and 3 are done (3,000 bytes received), and range 2 is still waiting
                 }
             }), cancel.Token));
 
@@ -139,11 +138,10 @@ public sealed class LayerCheckpointTests : IDisposable
         _handler.HoldStarts.Add(2 * Range);
         var part = Part("resume.part");
         using var cancel = new CancellationTokenSource();
-        var finishedRanges = 0;
         await Record.ExceptionAsync(() => Downloader().DownloadAsync(part, LayerOf(content), () => Task.FromResult(Url),
-            new CallbackProgress(_ =>
+            new CallbackProgress(received =>
             {
-                if (Interlocked.Increment(ref finishedRanges) == 3)
+                if (received >= 3 * Range)
                 {
                     cancel.Cancel();
                 }
