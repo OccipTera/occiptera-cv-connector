@@ -295,7 +295,8 @@ public sealed class LayerDownloader
                 transfer.Rewind(index);
                 if (attempt >= MaxRetries)
                 {
-                    throw new BundleInvalidException("the layer could not be downloaded");
+                    // The bytes already written are kept: this is a connection that kept failing, not a layer that is wrong.
+                    throw new HttpRequestException("the layer could not be downloaded");
                 }
 
                 attempt++;

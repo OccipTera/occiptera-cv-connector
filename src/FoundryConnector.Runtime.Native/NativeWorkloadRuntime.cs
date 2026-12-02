@@ -185,7 +185,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
                     useGiven = false;
                     return links.Layers.FirstOrDefault(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal))?.Url
-                        ?? throw new InvalidOperationException("the download links the server gave do not include a layer of this runtime");
+                        ?? throw new RuntimeNotAvailableException("the download links the server gave do not include a layer of this runtime");
                 };
 
                 await _store.EnsureAsync(_paths.Layers, layer, freshUrl, reporting, cancellationToken).ConfigureAwait(false);
@@ -218,7 +218,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
             if (links is null)
             {
                 // Not published yet: a plain error so the loop retries, not a verification failure.
-                throw new InvalidOperationException($"no bundle is published for {role} on {_platform}");
+                throw new RuntimeNotAvailableException($"no bundle is published for {role} on {_platform}");
             }
 
             if (!string.Equals(links.Version, version, StringComparison.Ordinal))

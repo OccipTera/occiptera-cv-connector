@@ -916,7 +916,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         ConnectorApiException { Revoked: true } => "This computer is no longer paired with the Foundry server. Pair it again, then try the download.",
         ConnectorApiException => "The Foundry server did not answer the request for the download. Check the connection, then try again.",
         UnauthorizedAccessException => "The connector cannot write to its download folder. Check that the folder is not locked, then try again.",
-        InvalidOperationException => "The Foundry server has no download for this runtime yet. Try again later.",
+        RuntimeNotAvailableException => "The Foundry server has no download for this runtime yet. Try again later.",
         OperationCanceledException => "The download was interrupted. Try again.",
         HttpRequestException or IOException => "The download was interrupted. Check the connection, then try again.",
         _ => $"The download did not finish ({exception.GetType().Name}). Try again.",
@@ -931,7 +931,13 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             kind += $" (status {api.StatusCode}, code {LogSanitizer.Redact(api.Code)})";
         }
 
-        var inner = ex.InnerException is null ? string.Empty : $"; caused by {ex.InnerException.GetType().Name}: {LogSanitizer.Redact(ex.InnerException.Message)}";
+        if (ex is IOException or UnauthorizedAccessException)
+        {
+            // These messages carry the path of the file, which the log does not keep.
+            return $"{kind} (error code 0x{ex.HResult:X8})";
+        }
+
+        var inner = ex.InnerException is null ? string.Empty : $"; caused by {ex.InnerException.GetType().Name}";
         return $"{kind}: {LogSanitizer.Redact(ex.Message)}{inner}";
     }
 
