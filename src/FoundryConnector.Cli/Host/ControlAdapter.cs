@@ -4,6 +4,7 @@ using FoundryConnector.Doctor;
 using FoundryConnector.Http;
 using FoundryConnector.Ipc;
 using FoundryConnector.Platform;
+using FoundryConnector.Security;
 using FoundryConnector.Workloop;
 
 namespace FoundryConnector.Cli.Host;
@@ -296,7 +297,7 @@ public sealed class ControlAdapter(
             parts.Add($"{e.GetType().Name}: {e.Message}");
         }
 
-        return string.Join(" <- ", parts);
+        return LogSanitizer.Redact(string.Join(" <- ", parts));
     }
 
     /// <summary>How long the server is given to answer the unpairing before the machine is unlinked here anyway.</summary>

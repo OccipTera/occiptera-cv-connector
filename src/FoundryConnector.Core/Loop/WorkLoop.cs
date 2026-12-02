@@ -868,6 +868,13 @@ public sealed class WorkLoop : IAsyncDisposable
 
     private async Task HandleRevokedAsync(CancellationToken cancellationToken)
     {
+        if (_unpaired)
+        {
+            // The machine was unpaired here: the revocation is the server agreeing, and the credential on disk may already be a new pairing.
+            _log.Info("the server revoked the credential after the machine was unpaired here; nothing more to do");
+            return;
+        }
+
         _state = LoopState.NeedsAttention;
         _lastError = "the credential was revoked by the server; pair the machine again";
         _log.Warning(_lastError);
@@ -889,14 +896,18 @@ public sealed class WorkLoop : IAsyncDisposable
     internal async Task ShutdownAsync(CancellationToken cancellationToken)
     {
         _stopRequested = true;
-        try
+        if (!_unpaired)
         {
-            using var limit = new CancellationTokenSource(SettleLimit);
-            await SendHeartbeatAsync("shutting down", limit.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Warning($"the last heartbeat before shutdown could not be sent: {Describe(ex)}");
+            // After an unpairing there is no credential to send it with, and the server has already forgotten the machine.
+            try
+            {
+                using var limit = new CancellationTokenSource(SettleLimit);
+                await SendHeartbeatAsync("shutting down", limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Warning($"the last heartbeat before shutdown could not be sent: {Describe(ex)}");
+            }
         }
 
         foreach (var run in _runs.Values.ToList())

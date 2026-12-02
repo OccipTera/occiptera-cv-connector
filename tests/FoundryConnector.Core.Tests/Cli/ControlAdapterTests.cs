@@ -287,6 +287,18 @@ public sealed class ControlAdapterTests : IDisposable
         Assert.Equal(string.Empty, _configStore.Config.MachineName);
         Assert.Contains(_log.Warnings, w => w.Contains("could not be told"));
         Assert.DoesNotContain(_log.All, l => l.Contains(Credential));
+        Assert.DoesNotContain(outcome.Message, Credential, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnpairAsync_ServerError_NeverPutsTheCredentialInTheLog()
+    {
+        _api.UnpairError = new HttpRequestException("the call to https://x failed for " + Credential);
+
+        await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.Contains(_log.Warnings, w => w.Contains("could not be told") && w.Contains("<hidden>"));
+        Assert.DoesNotContain(_log.All, l => l.Contains("credential-value"));
     }
 
     public static TheoryData<Exception> UnreachableErrors() => new()
