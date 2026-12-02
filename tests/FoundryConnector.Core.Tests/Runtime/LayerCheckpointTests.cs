@@ -87,6 +87,16 @@ public sealed class LayerCheckpointTests : IDisposable
     private static BundleLayer LayerOf(byte[] content) =>
         new("base", "base", Convert.ToHexStringLower(SHA256.HashData(content)), content.Length);
 
+    // Ranges 4 and on are held too, so only ranges 0, 1 and 3 can ever write and "3,000 bytes received" can only mean those three are done.
+    // Without this, a faster scheduler (Linux) lets range 4 start and finish before range 1, and the cancel lands with a gap after range 0.
+    private void HoldAllAfterRangeThree(int contentLength)
+    {
+        for (var i = 4; i * Range < contentLength; i++)
+        {
+            _handler.HoldStarts.Add(i * Range);
+        }
+    }
+
     private string Part(string name) => Path.Combine(_folder, name);
 
     [Fact]
@@ -111,6 +121,7 @@ public sealed class LayerCheckpointTests : IDisposable
         var content = RandomNumberGenerator.GetBytes(10_000);
         _handler.Content = content;
         _handler.HoldStarts.Add(2 * Range); // the third range (index 2) never finishes; ranges 0, 1 and 3 do
+        HoldAllAfterRangeThree(content.Length);
         var part = Part("cancel.part");
         using var cancel = new CancellationTokenSource();
 
@@ -135,7 +146,8 @@ public sealed class LayerCheckpointTests : IDisposable
     {
         var content = RandomNumberGenerator.GetBytes(10_000);
         _handler.Content = content;
-        _handler.HoldStarts.Add(2 * Range);
+        _handler.HoldStarts.Add(2 * Range); // the third range (index 2) never finishes; ranges 0, 1 and 3 do
+        HoldAllAfterRangeThree(content.Length);
         var part = Part("resume.part");
         using var cancel = new CancellationTokenSource();
         await Record.ExceptionAsync(() => Downloader().DownloadAsync(part, LayerOf(content), () => Task.FromResult(Url),
