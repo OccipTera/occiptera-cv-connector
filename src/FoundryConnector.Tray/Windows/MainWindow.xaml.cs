@@ -36,6 +36,8 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, JobRowView> _jobViews = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RuntimeRowView> _runtimeViews = new(StringComparer.Ordinal);
     private readonly DownloadsPopup _downloads = new();
+    private readonly ActivityPopup _activity = new();
+    private readonly DispatcherTimer _activityTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly MenuPopup _more = new(310, "More");
     private readonly MenuPopup _pauseMenu = new(190, "Pause new work: how long");
     private readonly List<ToggleButton> _themeSegments = [];
@@ -47,6 +49,11 @@ public partial class MainWindow : Window
     private bool _closing;
     private bool _firstViewShown;
     private bool _busy;
+    private Func<Task>? _retry;
+    private BellState? _bellDrawn;
+    private bool _pauseSpinning;
+    private bool _resumeSpinning;
+    private bool _detachSpinning;
     private string? _pillKey;
     private string? _bandsKey;
 
@@ -63,16 +70,21 @@ public partial class MainWindow : Window
 
         _timer.Tick += async (_, _) => await RefreshIfVisibleAsync();
         _problemTimer.Tick += (_, _) => ClearProblem();
+        _activityTimer.Tick += (_, _) => ApplyActivity();
+        _presenter.Activity.Changed += ApplyActivity;
         IsVisibleChanged += async (_, _) =>
         {
             if (IsVisible)
             {
                 _timer.Start();
+                _activityTimer.Start();
+                ApplyActivity();
                 await RefreshAsync();
             }
             else
             {
                 _timer.Stop();
+                _activityTimer.Stop();
                 CloseOverlays();
             }
         };
@@ -96,6 +108,36 @@ public partial class MainWindow : Window
 
     /// <summary>Whether the downloads popup is open.</summary>
     public bool IsDownloadsOpen => _downloads.IsOpen;
+
+    /// <summary>Whether the activity popup is open.</summary>
+    public bool IsActivityOpen => _activity.IsOpen;
+
+    /// <summary>The bell button (the activity popup is anchored under it), for tests.</summary>
+    public Button ActivityToggle => ActivityButton;
+
+    /// <summary>The Pause new work button, as drawn, for tests.</summary>
+    public Button PauseNewWorkButton => PauseButton;
+
+    /// <summary>The Resume button, as drawn, for tests.</summary>
+    public Button ResumeNewWorkButton => ResumeButton;
+
+    /// <summary>The words on the Pause new work button now, for tests.</summary>
+    public string PauseLabelText => PauseLabel.Text;
+
+    /// <summary>The words on the Resume button now, for tests.</summary>
+    public string ResumeLabelText => ResumeLabel.Text;
+
+    /// <summary>The words of the Detach item of the More menu now, for tests.</summary>
+    public string DetachItemText => ((TextBlock)((Grid)_detachItem!.Content).Children[1]).Text;
+
+    /// <summary>Whether the Detach item of the More menu can be chosen now, for tests.</summary>
+    public bool DetachItemEnabled => _detachItem!.IsEnabled;
+
+    /// <summary>The activity popup's title and detail now drawn, and whether it offers Try again, for tests.</summary>
+    public (string Title, string Detail, bool Retry) ActivityText => (_activity.TitleText, _activity.DetailText, _activity.ShowsRetry);
+
+    /// <summary>The state the bell now shows, for tests.</summary>
+    public BellState? BellDrawn => _bellDrawn;
 
     /// <summary>The downloads button (the popup is anchored under it).</summary>
     public Button DownloadsToggle => DownloadsButton;
@@ -136,6 +178,7 @@ public partial class MainWindow : Window
     {
         _closing = true;
         _timer.Stop();
+        _activityTimer.Stop();
         _problemTimer.Stop();
         Close();
     }
@@ -223,8 +266,7 @@ public partial class MainWindow : Window
 
         ResumeButton.Visibility = !hero && view.CanResume ? Visibility.Visible : Visibility.Collapsed;
         PauseHost.Visibility = !hero && !view.CanResume ? Visibility.Visible : Visibility.Collapsed;
-        PauseHost.IsEnabled = view.CanPause;
-        PauseHost.Opacity = view.CanPause ? 1 : 0.45;
+        ApplyActivity();
 
         RenderBands();
 
@@ -414,7 +456,7 @@ public partial class MainWindow : Window
         switch (notice.PrimaryAction)
         {
             case "download-runtimes":
-                actions.Children.Add(NoticeButton("Download now", primary: true, glyph: null, async () => await Act(() => _presenter.DownloadAllAsync(CancellationToken.None))));
+                actions.Children.Add(NoticeButton("Download now", primary: true, glyph: null, async () => await Act(ActivitySpecs.DownloadAll(), () => _presenter.DownloadAllAsync(CancellationToken.None))));
                 actions.Children.Add(NoticeButton("Later", primary: false, glyph: null, () =>
                 {
                     _presenter.DismissDownloadNotice();
@@ -449,7 +491,7 @@ public partial class MainWindow : Window
         Ui.In(grid, message, 1);
         var close = Ui.IconButton("x", "Dismiss this message");
         close.Width = close.Height = 24;
-        close.Click += (_, _) => ClearProblem();
+        close.Click += (_, _) => DismissFailure();
         Ui.In(grid, close, 2);
 
         var band = new Border { Style = (Style)FindResource("NoticeBandDanger"), Margin = new Thickness(0, 0, 0, 12), Child = grid };
@@ -466,12 +508,26 @@ public partial class MainWindow : Window
         return button;
     }
 
-    private void ShowProblem(string text)
+    private void ShowProblem(string text, bool sticky = false)
     {
         _problem = text;
         _problemTimer.Stop();
-        _problemTimer.Start();
+        if (!sticky)
+        {
+            _problemTimer.Start();
+        }
+
         RenderBands();
+    }
+
+    /// <summary>"Dismiss" on the band or in the popup: the red band and the failed action in the bell go together.</summary>
+    private void DismissFailure()
+    {
+        ClearProblem();
+        if (_presenter.Activity.Current is { Phase: ActivityPhase.Failed })
+        {
+            _presenter.Activity.Clear();
+        }
     }
 
     private void ClearProblem()
@@ -488,13 +544,23 @@ public partial class MainWindow : Window
 
     // ----- actions -----
 
-    private async Task Act(Func<Task<string?>> action)
+    /// <summary>
+    /// Every action the window sends goes through here, so the bell says what is happening and a second click of a running action does nothing. A refusal
+    /// stays in the red band until the person dismisses it (the popup's Dismiss and Try again act on the same sentence).
+    /// </summary>
+    private async Task Act(ActivitySpec spec, Func<Task<string?>> action)
     {
-        ClearProblem();
-        var problem = await action();
-        if (problem is not null)
+        if (_presenter.Activity.IsRunning(spec.Key))
         {
-            ShowProblem(problem);
+            return;
+        }
+
+        _retry = () => Act(spec, action);
+        ClearProblem();
+        var outcome = await _presenter.RunAsync(spec, action);
+        if (outcome?.Problem is { } problem)
+        {
+            ShowProblem(problem, sticky: true);
         }
 
         await RefreshAsync();
@@ -514,7 +580,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        await Act(() => _presenter.SetGpuAsync(uuid, wanted, CancellationToken.None));
+        await Act(ActivitySpecs.Gpu(uuid, wanted), () => _presenter.SetGpuAsync(uuid, wanted, CancellationToken.None));
     }
 
     private async void OnStopJob(JobRowView view, bool force)
@@ -530,20 +596,27 @@ public partial class MainWindow : Window
             return;
         }
 
-        await Act(() => _presenter.StopJobAsync(row.AttemptId, force, CancellationToken.None));
+        await Act(ActivitySpecs.StopJob(row.AttemptId, force), () => _presenter.StopJobAsync(row.AttemptId, force, CancellationToken.None));
     }
 
     private async void OnDownloadRole(RuntimeRowView view)
     {
         if (view.Row is { } row)
         {
-            await Act(() => _presenter.DownloadAsync(row.Role, CancellationToken.None));
+            await Act(ActivitySpecs.Download(row.Role, "start"), () => _presenter.DownloadAsync(row.Role, CancellationToken.None));
         }
     }
 
     private async void OnDownloadAction(DownloadRow row, DownloadAction action)
     {
-        await Act(() => action switch
+        var verb = action switch
+        {
+            DownloadAction.Pause => "pause",
+            DownloadAction.Resume => "resume",
+            DownloadAction.Retry => "start",
+            _ => "stop",
+        };
+        await Act(ActivitySpecs.Download(row.Role, verb), () => action switch
         {
             DownloadAction.Pause => _presenter.PauseDownloadAsync(row.Role, CancellationToken.None),
             DownloadAction.Resume => _presenter.ResumeDownloadAsync(row.Role, CancellationToken.None),
@@ -593,7 +666,10 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Detach after the person confirmed: the administrator prompt, then the window shows what the service now says.</summary>
+    /// <summary>
+    /// Detach after the person confirmed: the whole of it is one activity (the bell and the popup say "Detaching this computer..." until it ends). The
+    /// elevated unpair is <see cref="DetachWorkAsync"/>; anything else detach needs (the server call of #58) joins it there, under the same activity.
+    /// </summary>
     public async Task RunDetachAsync()
     {
         if (_busy)
@@ -604,16 +680,13 @@ public partial class MainWindow : Window
         SetBusy(true);
         try
         {
+            _retry = DetachAsync;
             ClearProblem();
-            var result = await RunElevated(SafeLaunch.DetachStart(AppContext.BaseDirectory));
-            if (MainWindowPresenter.Describe(result, "Detaching") is { } problem)
+            var outcome = await _presenter.RunAsync(ActivitySpecs.Detach(), DetachWorkAsync);
+            if (outcome?.Problem is { } problem)
             {
-                ShowProblem(problem);
+                ShowProblem(problem, sticky: true);
             }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            ShowProblem(MainWindowPresenter.Describe(new ElevatedResult(ElevatedOutcome.Failed, -1), "Detaching")!);
         }
         finally
         {
@@ -621,6 +694,20 @@ public partial class MainWindow : Window
         }
 
         await RefreshAsync();
+    }
+
+    /// <summary>The work of a detach: what it answers is the sentence to show when it did not finish, or null.</summary>
+    private async Task<string?> DetachWorkAsync()
+    {
+        try
+        {
+            var result = await RunElevated(SafeLaunch.DetachStart(AppContext.BaseDirectory));
+            return MainWindowPresenter.Describe(result, "Detaching");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return MainWindowPresenter.Describe(new ElevatedResult(ElevatedOutcome.Failed, -1), "Detaching");
+        }
     }
 
     private Task<ElevatedResult> RunElevated(ElevatedStart start) =>
@@ -635,6 +722,8 @@ public partial class MainWindow : Window
         {
             _detachItem.IsEnabled = !busy && _presenter.LastStatus is { Paired: true };
         }
+
+        ApplyActivity();
     }
 
     // ----- menus, popups, events -----
@@ -642,9 +731,10 @@ public partial class MainWindow : Window
     private void WireEvents()
     {
         DownloadsButton.Click += (_, _) => ToggleDownloads();
-        PauseButton.Click += async (_, _) => await Act(() => _presenter.PauseAsync(PauseChoice.UntilResumed, CancellationToken.None));
+        ActivityButton.Click += (_, _) => ToggleActivity();
+        PauseButton.Click += async (_, _) => await PauseAsync(PauseChoice.UntilResumed);
         PauseChevron.Click += (_, _) => TogglePause();
-        ResumeButton.Click += async (_, _) => await Act(() => _presenter.ResumeAsync(CancellationToken.None));
+        ResumeButton.Click += async (_, _) => await Act(ActivitySpecs.Resume(), () => _presenter.ResumeAsync(CancellationToken.None));
         MoreButton.Click += (_, _) => ToggleMore();
         PairButton.Click += (_, _) => _host.Pair();
         HeroChecksButton.Click += (_, _) => _host.RunChecks();
@@ -669,6 +759,24 @@ public partial class MainWindow : Window
             SetPressed(DownloadsButton, false);
         };
         _more.Closed += () => SetPressed(MoreButton, false);
+        _activity.Opened += () =>
+        {
+            SetPressed(ActivityButton, true);
+            _presenter.Activity.SetPopupOpen(true);
+        };
+        _activity.Closed += () =>
+        {
+            SetPressed(ActivityButton, false);
+            _presenter.Activity.SetPopupOpen(false);
+        };
+        _activity.ClearRequested += DismissFailure;
+        _activity.RetryRequested += async () =>
+        {
+            if (_retry is { } retry)
+            {
+                await retry();
+            }
+        };
     }
 
     private void BuildMenus()
@@ -681,10 +789,12 @@ public partial class MainWindow : Window
         _more.AddSeparator();
         _detachItem = _more.AddItem("unplug", "Detach this computer...", async () => await DetachAsync(), danger: true);
 
-        _pauseMenu.AddItem("cpause", "Until I resume", async () => await Act(() => _presenter.PauseAsync(PauseChoice.UntilResumed, CancellationToken.None)));
-        _pauseMenu.AddItem("clock", "For 1 hour", async () => await Act(() => _presenter.PauseAsync(PauseChoice.OneHour, CancellationToken.None)));
-        _pauseMenu.AddItem("clock", "Until tomorrow", async () => await Act(() => _presenter.PauseAsync(PauseChoice.UntilTomorrow, CancellationToken.None)));
+        _pauseMenu.AddItem("cpause", "Until I resume", async () => await PauseAsync(PauseChoice.UntilResumed));
+        _pauseMenu.AddItem("clock", "For 1 hour", async () => await PauseAsync(PauseChoice.OneHour));
+        _pauseMenu.AddItem("clock", "Until tomorrow", async () => await PauseAsync(PauseChoice.UntilTomorrow));
     }
+
+    private Task PauseAsync(PauseChoice choice) => Act(ActivitySpecs.Pause(choice), () => _presenter.PauseAsync(choice, CancellationToken.None));
 
     private Grid BuildThemeRow()
     {
@@ -737,7 +847,8 @@ public partial class MainWindow : Window
 
         SyncThemeSegments();
         _openFoundryItem!.IsEnabled = SafeLaunch.IsHttpsAddress(_presenter.WebUrl);
-        _detachItem!.IsEnabled = !_busy && _presenter.LastStatus is { Paired: true };
+        _activity.Close();
+        ApplyActivity();
         SetPressed(MoreButton, true);
         _more.Open(MoreButton, alignRight: true);
     }
@@ -750,6 +861,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _activity.Close();
         _pauseMenu.Open(PauseChevron, alignRight: true);
     }
 
@@ -764,8 +876,104 @@ public partial class MainWindow : Window
         OpenDownloads();
     }
 
+    private void ToggleActivity()
+    {
+        if (_activity.IsOpen || _activity.JustClosed)
+        {
+            _activity.Close();
+            return;
+        }
+
+        // The popup and the menus are alternatives: opening one closes the others.
+        _downloads.Close();
+        _more.Close();
+        _pauseMenu.Close();
+        _activity.Update(_presenter.Activity.View());
+        _activity.Open(ActivityButton, ContentRoot);
+    }
+
+    /// <summary>Draws the bell, the running labels of the pressed buttons and the popup from the activity tracker (every change and every second).</summary>
+    private void ApplyActivity()
+    {
+        var tracker = _presenter.Activity;
+        var view = tracker.View();
+        AutomationProperties.SetName(ActivityButton, view.BellName);
+        ActivityButton.ToolTip = view.BellName;
+        if (view.Bell != _bellDrawn)
+        {
+            _bellDrawn = view.Bell;
+            ActivityBadge.Visibility = view.Bell == BellState.Idle ? Visibility.Collapsed : Visibility.Visible;
+            ActivityBadgeGlyph.RenderTransform = Transform.Identity;
+            switch (view.Bell)
+            {
+                case BellState.Busy:
+                    ActivityBadge.SetResourceReference(Border.BackgroundProperty, "Accent");
+                    ActivityBadgeGlyph.Kind = "loader";
+                    Ui.Spin(ActivityBadgeGlyph);
+                    break;
+                case BellState.Done:
+                    ActivityBadge.SetResourceReference(Border.BackgroundProperty, "Success");
+                    ActivityBadgeGlyph.Kind = "check";
+                    break;
+                case BellState.Failed:
+                    ActivityBadge.SetResourceReference(Border.BackgroundProperty, "Danger");
+                    ActivityBadgeGlyph.Kind = string.Empty;
+                    break;
+            }
+        }
+
+        _activity.Update(view);
+
+        var pausing = tracker.IsRunning(ActivitySpecs.PauseKey);
+        var canPause = _view?.CanPause ?? false;
+        PauseHost.IsEnabled = canPause && !pausing;
+        PauseHost.Opacity = canPause && !pausing ? 1 : 0.45;
+        PauseButton.ToolTip = pausing ? "Pausing new work... please wait" : null;
+        ToolTipService.SetShowOnDisabled(PauseButton, true);
+        RunningLabel(PauseGlyph, PauseLabel, pausing, "pause", "Pause new work", "Pausing...", ref _pauseSpinning);
+
+        var resuming = tracker.IsRunning(ActivitySpecs.ResumeKey);
+        ResumeButton.IsEnabled = !resuming;
+        ResumeButton.ToolTip = resuming ? "Resuming work... please wait" : null;
+        ToolTipService.SetShowOnDisabled(ResumeButton, true);
+        RunningLabel(ResumeGlyph, ResumeLabel, resuming, "play", "Resume", "Resuming...", ref _resumeSpinning);
+
+        if (_detachItem is not null)
+        {
+            var detaching = tracker.IsRunning(ActivitySpecs.DetachKey);
+            var grid = (Grid)_detachItem.Content;
+            ((TextBlock)grid.Children[1]).Text = detaching ? "Detaching this computer..." : "Detach this computer...";
+            AutomationProperties.SetName(_detachItem, detaching ? "Detaching this computer..." : "Detach this computer...");
+            RunningLabel((Glyph)grid.Children[0], null, detaching, "unplug", null, null, ref _detachSpinning);
+            _detachItem.IsEnabled = !detaching && !_busy && _presenter.LastStatus is { Paired: true };
+        }
+    }
+
+    /// <summary>Swaps a button's icon and words for their running version (a spinner and "Pausing...") and back; the spinner starts once.</summary>
+    private static void RunningLabel(Glyph glyph, TextBlock? label, bool running, string idleGlyph, string? idleText, string? runningText, ref bool spinning)
+    {
+        if (label is not null)
+        {
+            label.Text = running ? runningText : idleText;
+        }
+
+        if (running == spinning)
+        {
+            return;
+        }
+
+        spinning = running;
+        glyph.Kind = running ? "loader" : idleGlyph;
+        glyph.RenderTransform = Transform.Identity;
+        if (running)
+        {
+            Ui.Spin(glyph);
+        }
+    }
+
     private void OpenDownloads()
     {
+        _activity.Close();
         var status = _presenter.LastStatus;
         _downloads.Update(status is null
             ? new DownloadsViewModel(new StatusDto(ConnectorState.Idle, string.Empty, null, false, false, null, [], null, null, null, string.Empty))
@@ -778,6 +986,7 @@ public partial class MainWindow : Window
         _downloads.Close();
         _more.Close();
         _pauseMenu.Close();
+        _activity.Close();
     }
 
     /// <summary>The pressed look of a button whose popup is open: the accent colours of the mocks' <c>.btn.pressed</c>.</summary>

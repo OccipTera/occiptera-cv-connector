@@ -65,6 +65,17 @@
       </StackPanel>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- The activity bell: always there, so the place never moves; the badge shows a spinner, a check or a dot. -->
+        <Grid Margin="0,0,8,0">
+          <Button x:Name="ActivityButton" Style="{StaticResource IconButton}" AutomationProperties.Name="Activity">
+            <ui:Glyph Kind="bell" />
+          </Button>
+          <Border x:Name="ActivityBadge" Width="14" Height="14" CornerRadius="7" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-5,0"
+                  BorderThickness="2" BorderBrush="{DynamicResource Surface}" IsHitTestVisible="False" Visibility="Collapsed">
+            <ui:Glyph x:Name="ActivityBadgeGlyph" Size="8" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+
         <Button x:Name="DownloadsButton" Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.Name="Downloads">
           <StackPanel Orientation="Horizontal">
             <ui:Glyph Kind="download" Size="14" VerticalAlignment="Center" />
@@ -80,8 +91,8 @@
           <StackPanel Orientation="Horizontal">
             <Button x:Name="PauseButton" Style="{StaticResource SplitHalf}" Tag="5,0,0,5" AutomationProperties.Name="Pause new work">
               <StackPanel Orientation="Horizontal">
-                <ui:Glyph Kind="pause" Size="14" VerticalAlignment="Center" />
-                <TextBlock Text="Pause new work" Margin="6,0,0,0" VerticalAlignment="Center" />
+                <ui:Glyph x:Name="PauseGlyph" Kind="pause" Size="14" VerticalAlignment="Center" />
+                <TextBlock x:Name="PauseLabel" Text="Pause new work" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Border Width="1" Background="{DynamicResource BorderStrong}" />
@@ -93,8 +104,8 @@
 
         <Button x:Name="ResumeButton" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.Name="Resume">
           <StackPanel Orientation="Horizontal">
-            <ui:Glyph Kind="play" Size="14" VerticalAlignment="Center" />
-            <TextBlock Text="Resume" Margin="6,0,0,0" VerticalAlignment="Center" />
+            <ui:Glyph x:Name="ResumeGlyph" Kind="play" Size="14" VerticalAlignment="Center" />
+            <TextBlock x:Name="ResumeLabel" Text="Resume" Margin="6,0,0,0" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
 
