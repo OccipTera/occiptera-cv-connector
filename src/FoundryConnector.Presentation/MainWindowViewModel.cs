@@ -355,9 +355,22 @@ public sealed class MainWindowViewModel
                     ($"Paused · {Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)} · {Format.Percent(DownloadPercent(runtime))}", "paused", DownloadPercent(runtime), false);
                 break;
 
-            case RuntimePhase.Queued or RuntimePhase.Downloading or RuntimePhase.Verifying or RuntimePhase.Updating:
+            case RuntimePhase.Queued:
                 (statusText, statusKey, percent, canDownload) =
-                    ($"Downloading · {Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)} · {Format.Percent(DownloadPercent(runtime))}", "downloading", DownloadPercent(runtime), false);
+                    ($"Waiting · {Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)} · {Format.Percent(DownloadPercent(runtime))}", "downloading", DownloadPercent(runtime), false);
+                break;
+
+            case RuntimePhase.Verifying:
+                (statusText, statusKey, percent, canDownload) =
+                    ($"Checking the download... · {Format.Gb(runtime.TotalBytes)}", "downloading", DownloadPercent(runtime), false);
+                break;
+
+            case RuntimePhase.Downloading or RuntimePhase.Updating:
+                (statusText, statusKey, percent, canDownload) =
+                    ($"Downloading · {Format.GbNumber(runtime.DoneBytes)} of {Format.Gb(runtime.TotalBytes)} · {Format.Percent(DownloadPercent(runtime))}"
+                        + $" · {(runtime.BytesPerSecond > 0 ? Format.Speed(runtime.BytesPerSecond) : DownloadsViewModel.MeasuringSpeed)}"
+                        + (Format.TimeLeft(runtime.TotalBytes - runtime.DoneBytes, runtime.BytesPerSecond) is { } left ? $" · {left}" : string.Empty),
+                        "downloading", DownloadPercent(runtime), false);
                 break;
 
             case RuntimePhase.Failed:

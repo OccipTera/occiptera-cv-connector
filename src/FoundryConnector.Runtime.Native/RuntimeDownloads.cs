@@ -1,4 +1,5 @@
 using System.Globalization;
+using FoundryConnector.Api;
 using FoundryConnector.Bundles;
 using FoundryConnector.Ipc;
 using FoundryConnector.Platform;
@@ -9,7 +10,7 @@ namespace FoundryConnector.Runtime.Native;
 
 /// <summary>
 /// The download manager of the connector window (design 25 sections 3 and 4.6): one entry per runtime (a role at the version the server expects),
-/// one download at a time with the others queued, pause that keeps the parts, resume from the checkpoint, and stop that deletes what is not needed
+/// up to <see cref="MaxConcurrent"/> downloads at a time with the others queued, pause that keeps the parts, resume from the checkpoint, and stop that deletes what is not needed
 /// by another download. The work loop's own download of a runtime goes through <see cref="EnsureForRunAsync"/>, so it shows in the window and a
 /// download the user started is the one a job joins.
 /// <para>
@@ -23,6 +24,9 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
 
     /// <summary>The speed shown is the average over this long.</summary>
     public static readonly TimeSpan SpeedWindow = TimeSpan.FromSeconds(5);
+
+    /// <summary>How many runtimes download at once: the machine has two roles (tracking and training), so each can fetch at the same time. A third waits for a free place.</summary>
+    public const int MaxConcurrent = 2;
 
     /// <summary>A client asking for the status looks at the runtimes again at most this often.</summary>
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
@@ -50,7 +54,8 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly List<Task> _checks = [];
     private long _sequence;
-    private Entry? _active;
+    private readonly List<Entry> _running = [];
+    private readonly int _maxConcurrent;
     private readonly string? _readyFile;
     private readonly Dictionary<string, string> _lastReady;
     private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
@@ -61,11 +66,14 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     /// <param name="freeSpace">Free bytes on the drive of a folder; <see cref="DriveInfo"/> when null.</param>
     /// <param name="roles">The roles this machine runs; a role the server names that is not among them is ignored. All roles when null.</param>
     /// <param name="log">The connector's log, for why a download failed (never a link or a key).</param>
+    /// <param name="maxConcurrent">How many downloads run at once; <see cref="MaxConcurrent"/> by default (one in a test of the queue).</param>
     /// <param name="readyFile">A small file that remembers, per role, the last version that became ready (role and version only), so a newer version after a restart is an update. None when null.</param>
     public RuntimeDownloads(
         IRuntimeBundles bundles, IClock clock, string layersRoot, Func<string, long>? freeSpace = null,
-        IEnumerable<string>? roles = null, ILog? log = null, string? readyFile = null)
+        IEnumerable<string>? roles = null, ILog? log = null, string? readyFile = null, int maxConcurrent = MaxConcurrent)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrent, 1);
+        _maxConcurrent = maxConcurrent;
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(layersRoot);
@@ -100,7 +108,13 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     {
         lock (_gate)
         {
-            return _active is { Phase: RuntimePhase.Downloading } active ? PreparingOf(active) : null;
+            // The download a job waits for is the one the heartbeat reports; with none waited for, the one that has been running longest.
+            var active = _running
+                .Where(e => e.Phase == RuntimePhase.Downloading)
+                .OrderByDescending(e => e.Waiters.Count > 0)
+                .ThenBy(e => e.QueueOrder)
+                .FirstOrDefault();
+            return active is null ? null : PreparingOf(active);
         }
     }
 
@@ -547,14 +561,16 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         entry.QueueOrder = ++_sequence;
     }
 
-    /// <summary>Starts the next queued download when none is running. A role a job waits for goes first. Called with the gate held.</summary>
+    /// <summary>Starts queued downloads while there is a free place. A role a job waits for goes first. Called with the gate held.</summary>
     private void Pump()
     {
-        if (_active is not null || _shutdown.IsCancellationRequested)
+        while (_running.Count < _maxConcurrent && !_shutdown.IsCancellationRequested && StartNext())
         {
-            return;
         }
+    }
 
+    private bool StartNext()
+    {
         var next = _entries.Values
             .Where(e => e.Phase == RuntimePhase.Queued)
             .OrderByDescending(e => e.Waiters.Count > 0)
@@ -562,7 +578,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             .FirstOrDefault();
         if (next is null)
         {
-            return;
+            return false;
         }
 
         var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
@@ -572,8 +588,9 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         next.Problem = null;
         next.Samples.Clear();
         next.Samples.Add((Now, next.Done));
-        _active = next;
+        _running.Add(next);
         next.Running = Task.Run(() => RunAsync(next, cts));
+        return true;
     }
 
     private async Task RunAsync(Entry entry, CancellationTokenSource cts)
@@ -600,7 +617,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         catch (Exception ex)
         {
             failure = ex;
-            _log?.Warning($"the download of the {role} runtime did not finish: {LogSanitizer.Redact(ex.Message)}");
+            _log?.Warning($"the download of the {role} runtime did not finish: {Cause(ex)}");
         }
 
         lock (_gate)
@@ -640,7 +657,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
             }
 
             entry.Cts = null;
-            _active = null;
+            _running.Remove(entry);
             if (entry.PendingVersion is { } pending && !IsBusy(entry))
             {
                 SwitchVersion(entry, pending);
@@ -747,7 +764,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
         catch (Exception ex)
         {
             error = ex;
-            _log?.Warning($"the {entry.Role} runtime could not be checked: {LogSanitizer.Redact(ex.Message)}");
+            _log?.Warning($"the {entry.Role} runtime could not be checked: {Cause(ex)}");
         }
 
         lock (_gate)
@@ -822,7 +839,9 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
 
     private void RefuseIfNoSpace(Entry entry)
     {
-        var remaining = Math.Max(0, entry.Total - entry.Done);
+        // What the other downloads that are running still need is not free either.
+        var remaining = Math.Max(0, entry.Total - entry.Done)
+            + _entries.Values.Where(e => !ReferenceEquals(e, entry) && e.Phase == RuntimePhase.Downloading).Sum(e => Math.Max(0, e.Total - e.Done));
         var needed = remaining * 2 + ReserveBytes;
         if (_freeSpace(_layersRoot) < needed)
         {
@@ -891,12 +910,36 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     }
 
     /// <summary>A sentence for the window: what failed, never a link, a key or a path.</summary>
-    private static string Describe(Exception exception) => exception switch
+    internal static string Describe(Exception exception) => exception switch
     {
         BundleInvalidException => "The runtime did not pass its safety check, so it was discarded. Try the download again.",
-        HttpRequestException or IOException or TaskCanceledException => "The download was interrupted. Check the connection, then try again.",
-        _ => "The download did not finish. Try again.",
+        ConnectorApiException { Revoked: true } => "This computer is no longer paired with the Foundry server. Pair it again, then try the download.",
+        ConnectorApiException => "The Foundry server did not answer the request for the download. Check the connection, then try again.",
+        UnauthorizedAccessException => "The connector cannot write to its download folder. Check that the folder is not locked, then try again.",
+        RuntimeNotAvailableException => "The Foundry server has no download for this runtime yet. Try again later.",
+        OperationCanceledException => "The download was interrupted. Try again.",
+        HttpRequestException or IOException => "The download was interrupted. Check the connection, then try again.",
+        _ => $"The download did not finish ({exception.GetType().Name}). Try again.",
     };
+
+    /// <summary>What goes in the log for a failure: the kind of exception, its status when it has one, and its message with links and keys removed.</summary>
+    private static string Cause(Exception ex)
+    {
+        var kind = ex.GetType().Name;
+        if (ex is ConnectorApiException api)
+        {
+            kind += $" (status {api.StatusCode}, code {LogSanitizer.Redact(api.Code)})";
+        }
+
+        if (ex is IOException or UnauthorizedAccessException)
+        {
+            // These messages carry the path of the file, which the log does not keep.
+            return $"{kind} (error code 0x{ex.HResult:X8})";
+        }
+
+        var inner = ex.InnerException is null ? string.Empty : $"; caused by {ex.InnerException.GetType().Name}";
+        return $"{kind}: {LogSanitizer.Redact(ex.Message)}{inner}";
+    }
 
     private enum Intent
     {

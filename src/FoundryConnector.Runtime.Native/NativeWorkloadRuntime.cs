@@ -19,6 +19,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private const int MaxManifestBytes = 256 * 1024;
     private const int MaxSignatureBytes = 1024;
 
+    /// <summary>How long the links of one request are reused (the server signs them for 30 minutes).</summary>
+    private static readonly TimeSpan LinkReuse = TimeSpan.FromMinutes(20);
+
     private readonly IBundleSource _bundles;
     private readonly HttpClient _http;
     private readonly ManifestVerifier _verifier;
@@ -28,10 +31,12 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private readonly string _platform;
     private readonly string? _proxy;
     private readonly Func<long> _installedRamMb;
+    private readonly IClock _clock;
 
     private readonly ConcurrentDictionary<(string Role, string Version), BundleManifest> _verified = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _ensuring = new();
     private readonly ConcurrentDictionary<(string Role, string Version), BundleManifest> _manifests = new();
+    private readonly ConcurrentDictionary<(string Role, string Version), (BundleLinks Links, DateTimeOffset At)> _links = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _manifestGates = new();
 
     /// <summary>
@@ -61,7 +66,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         _bundles = bundles;
         _http = http;
         _verifier = new ManifestVerifier(trustedKeys);
-        _store = new LayerStore(new LayerDownloader(http, clock ?? new RealClock(), maxParallelRanges, rangeBytes));
+        _clock = clock ?? new RealClock();
+        _store = new LayerStore(new LayerDownloader(http, _clock, maxParallelRanges, rangeBytes));
         _paths = paths;
         _sandbox = sandbox;
         _platform = platform;
@@ -143,6 +149,16 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
             }
 
             var (manifest, links) = await GetManifestAsync(role, version, cancellationToken).ConfigureAwait(false);
+            if (links is not null)
+            {
+                _links[(role, version)] = (links, _clock.UtcNow);
+            }
+            else if (_links.TryGetValue((role, version), out var kept) && _clock.UtcNow - kept.At < LinkReuse)
+            {
+                // A resume (a pause, or a retry after a failure) uses the links of the first request while they are valid, so it does not
+                // depend on the Foundry server answering again; a link that has expired anyway is replaced when the blob host says so.
+                links = kept.Links;
+            }
 
             // Progress is over the layers that are actually downloaded: a layer that is already present costs nothing.
             var missing = manifest.Layers.Where(l => !LayerStore.IsPresent(_paths.Layers, l)).ToList();
@@ -164,10 +180,12 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
                     {
                         links = await _bundles.GetBundleAsync(role, _platform, cancellationToken).ConfigureAwait(false)
                             ?? throw new BundleInvalidException("the bundle links could not be renewed");
+                        _links[(role, version)] = (links, _clock.UtcNow);
                     }
 
                     useGiven = false;
-                    return links.Layers.Single(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal)).Url;
+                    return links.Layers.FirstOrDefault(l => string.Equals(l.Sha256, layer.Sha256, StringComparison.Ordinal))?.Url
+                        ?? throw new RuntimeNotAvailableException("the download links the server gave do not include a layer of this runtime");
                 };
 
                 await _store.EnsureAsync(_paths.Layers, layer, freshUrl, reporting, cancellationToken).ConfigureAwait(false);
@@ -176,6 +194,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
             // The layers that were present need no link; a layer that was just fetched does, so a bundle with nothing missing never calls the route.
             _verified[(role, version)] = manifest;
+            _links.TryRemove((role, version), out _);
         }
         finally
         {
@@ -199,7 +218,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
             if (links is null)
             {
                 // Not published yet: a plain error so the loop retries, not a verification failure.
-                throw new InvalidOperationException($"no bundle is published for {role} on {_platform}");
+                throw new RuntimeNotAvailableException($"no bundle is published for {role} on {_platform}");
             }
 
             if (!string.Equals(links.Version, version, StringComparison.Ordinal))

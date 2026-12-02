@@ -190,7 +190,7 @@ public sealed class NativeRuntimeEndToEndTests : IDisposable
     public async Task No_bundle_published_is_a_plain_error_so_the_loop_retries()
     {
         _source.Links = null;
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        var error = await Assert.ThrowsAsync<RuntimeNotAvailableException>(
             () => _runtime.EnsureBundleAsync("tracking", "1.2.0", null, CancellationToken.None));
         Assert.Contains("no bundle is published", error.Message, StringComparison.Ordinal);
     }

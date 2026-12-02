@@ -71,11 +71,16 @@ public sealed class RuntimeDownloadsTests : IDisposable
     private readonly FakeLog _log = new();
     private readonly List<string> _stopped = [];
     private long _free = 500 * Gb;
-    private readonly RuntimeDownloads _downloads;
+    private RuntimeDownloads _downloads;
 
     public RuntimeDownloadsTests()
     {
-        _downloads = new RuntimeDownloads(_bundles, _clock, Path.Combine(Path.GetTempPath(), "fc-layers-never-used"), _ => _free, ["tracking", "training"], _log)
+        _downloads = Create(RuntimeDownloads.MaxConcurrent);
+    }
+
+    private RuntimeDownloads Create(int maxConcurrent, params string[] roles) =>
+        new(_bundles, _clock, Path.Combine(Path.GetTempPath(), "fc-layers-never-used"), _ => _free, roles.Length > 0 ? roles : ["tracking", "training"], _log,
+            maxConcurrent: maxConcurrent)
         {
             StopRun = attemptId =>
             {
@@ -83,7 +88,6 @@ public sealed class RuntimeDownloadsTests : IDisposable
                 return true;
             },
         };
-    }
 
     public void Dispose() => _downloads.Dispose();
 
@@ -258,8 +262,10 @@ public sealed class RuntimeDownloadsTests : IDisposable
     }
 
     [Fact]
-    public async Task One_download_runs_at_a_time_and_the_next_is_queued_until_it_ends()
+    public async Task With_one_place_the_second_download_is_queued_until_the_first_ends()
     {
+        _downloads.Dispose();
+        _downloads = Create(maxConcurrent: 1);
         _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
         _bundles.Presence[("training", "1.0.0")] = FakeBundles.Of("training", "1.0.0", "base", 3 * Gb, 200 * Mb, 10 * Mb);
         await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"));
@@ -277,6 +283,160 @@ public sealed class RuntimeDownloadsTests : IDisposable
         await WaitUntilAsync(() => Status("training").Phase == RuntimePhase.Ready);
         Assert.Equal(RuntimePhase.Ready, Status("tracking").Phase);
         Assert.Equal([("tracking", "1.0.0"), ("training", "1.0.0")], _bundles.Fetches);
+    }
+
+    [Fact]
+    public async Task Two_runtimes_download_at_the_same_time()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        _bundles.Presence[("training", "1.0.0")] = FakeBundles.Of("training", "1.0.0", "base", 3 * Gb, 200 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"));
+        var (releaseTracking, trackingStarted) = HoldFetch("tracking", 10 * Mb);
+        var (releaseTraining, trainingStarted) = HoldFetch("training", 20 * Mb);
+
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await _downloads.DownloadAsync("training", CancellationToken.None);
+        await trackingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await trainingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(RuntimePhase.Downloading, Status("tracking").Phase);
+        Assert.Equal(RuntimePhase.Downloading, Status("training").Phase);
+        Assert.Equal(10 * Mb, Status("tracking").DoneBytes);
+        Assert.Equal(20 * Mb, Status("training").DoneBytes);
+
+        // Pausing one leaves the other running.
+        await _downloads.PauseAsync("tracking", CancellationToken.None);
+        Assert.Equal(RuntimePhase.Paused, Status("tracking").Phase);
+        Assert.Equal(RuntimePhase.Downloading, Status("training").Phase);
+        releaseTraining.SetResult();
+        await WaitUntilAsync(() => Status("training").Phase == RuntimePhase.Ready);
+        releaseTracking.TrySetResult();
+    }
+
+    [Fact]
+    public async Task A_third_download_waits_until_a_place_is_free()
+    {
+        _downloads.Dispose();
+        _downloads = Create(maxConcurrent: 2, "tracking", "training", "segmentation");
+        foreach (var role in new[] { "tracking", "training", "segmentation" })
+        {
+            _bundles.Presence[(role, "1.0.0")] = FakeBundles.Of(role, "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        }
+
+        await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"), ("segmentation", "1.0.0"));
+        var (releaseTracking, trackingStarted) = HoldFetch("tracking", Mb);
+        var (_, trainingStarted) = HoldFetch("training", Mb);
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await _downloads.DownloadAsync("training", CancellationToken.None);
+        await trackingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await trainingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await _downloads.DownloadAsync("segmentation", CancellationToken.None);
+
+        Assert.Equal(RuntimePhase.Queued, Status("segmentation").Phase);
+        releaseTracking.SetResult();
+        await WaitUntilAsync(() => Status("segmentation").Phase == RuntimePhase.Ready);
+    }
+
+    [Fact]
+    public async Task The_download_a_job_waits_for_is_the_one_the_heartbeat_reports()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        _bundles.Presence[("training", "1.0.0")] = FakeBundles.Of("training", "1.0.0", "base", 3 * Gb, 200 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"));
+        var (_, trackingStarted) = HoldFetch("tracking", 10 * Mb);
+        var (_, trainingStarted) = HoldFetch("training", 20 * Mb);
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await trackingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var job = _downloads.EnsureForRunAsync("training", "1.0.0", "01J1ATTEMPT", "training.run", CancellationToken.None);
+        await trainingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("training", _downloads.GetActivePreparing()?.Role);
+        Assert.Equal("tracking", _downloads.GetProgress("tracking")?.Role);
+        _downloads.Dispose(); // ends the held fetches
+        await Record.ExceptionAsync(() => job);
+    }
+
+    [Fact]
+    public async Task A_job_waiting_for_a_role_starts_before_a_download_queued_earlier()
+    {
+        _downloads.Dispose();
+        _downloads = Create(maxConcurrent: 1, "tracking", "training", "segmentation");
+        foreach (var role in new[] { "tracking", "training", "segmentation" })
+        {
+            _bundles.Presence[(role, "1.0.0")] = FakeBundles.Of(role, "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        }
+
+        await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"), ("segmentation", "1.0.0"));
+        var (releaseTracking, trackingStarted) = HoldFetch("tracking", Mb);
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await trackingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await _downloads.DownloadAsync("training", CancellationToken.None); // queued first
+        var job = _downloads.EnsureForRunAsync("segmentation", "1.0.0", "01J1ATTEMPT", "segmentation.run", CancellationToken.None); // queued second, a job waits
+
+        releaseTracking.SetResult();
+        await job.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal([("tracking", "1.0.0"), ("segmentation", "1.0.0")], _bundles.Fetches.Take(2));
+    }
+
+    [Fact]
+    public async Task Free_space_counts_what_the_other_running_download_still_needs()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        _bundles.Presence[("training", "1.0.0")] = FakeBundles.Of("training", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        _free = 14 * Gb; // enough for one (about 11.2 GB), not for both (about 17.4 GB)
+        await ExpectAsync(("tracking", "1.0.0"), ("training", "1.0.0"));
+        var (_, started) = HoldFetch("tracking", 10 * Mb);
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var refused = await Assert.ThrowsAsync<ControlRefusedException>(() => _downloads.DownloadAsync("training", CancellationToken.None));
+
+        Assert.StartsWith("Not enough disk space", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_api_error_says_the_server_could_not_be_reached_logs_the_real_exception_and_a_retry_succeeds()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"));
+        var fail = true;
+        _bundles.OnFetch = (_, _, _, _) => fail
+            ? throw new FoundryConnector.Api.ConnectorApiException(503, "api.unavailable", "the server is busy")
+            : Task.CompletedTask;
+
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await WaitUntilAsync(() => Status("tracking").Phase == RuntimePhase.Failed);
+
+        Assert.Equal(
+            "The Foundry server did not answer the request for the download. Check the connection, then try again.",
+            Status("tracking").Problem);
+        Assert.Contains(_log.Warnings, w => w.Contains("ConnectorApiException", StringComparison.Ordinal) && w.Contains("503", StringComparison.Ordinal));
+
+        fail = false;
+        await _downloads.DownloadAsync("tracking", CancellationToken.None); // a retry takes the same path as a resume
+        await WaitUntilAsync(() => Status("tracking").Phase == RuntimePhase.Ready);
+        Assert.Null(Status("tracking").Problem);
+    }
+
+    [Fact]
+    public async Task A_locked_download_folder_and_an_unknown_failure_are_named()
+    {
+        _bundles.Presence[("tracking", "1.0.0")] = FakeBundles.Of("tracking", "1.0.0", "base", 3 * Gb, 100 * Mb, 10 * Mb);
+        await ExpectAsync(("tracking", "1.0.0"));
+        Exception error = new UnauthorizedAccessException("denied");
+        _bundles.OnFetch = (_, _, _, _) => throw error;
+
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await WaitUntilAsync(() => Status("tracking").Phase == RuntimePhase.Failed);
+        Assert.StartsWith("The connector cannot write to its download folder.", Status("tracking").Problem, StringComparison.Ordinal);
+
+        error = new FormatException("odd");
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await WaitUntilAsync(() => Status("tracking").Problem?.Contains("FormatException", StringComparison.Ordinal) == true);
+        Assert.Equal(RuntimePhase.Failed, Status("tracking").Phase);
     }
 
     [Fact]

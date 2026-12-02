@@ -167,12 +167,23 @@ public sealed class DownloadsViewModelTests
     }
 
     [Fact]
-    public void A_downloading_row_without_a_speed_says_only_how_far_it_is()
+    public void A_downloading_row_without_a_speed_yet_says_it_is_measuring()
     {
         var view = new DownloadsViewModel(Status([
             Runtime("training", "1.2.0", RuntimePhase.Downloading, (long)(1.8 * Gb), (long)(3.1 * Gb)),
         ]));
 
-        Assert.Equal("1.8 of 3.1 GB", view.Rows[0].Detail);
+        Assert.Equal("1.8 of 3.1 GB · Measuring speed...", view.Rows[0].Detail);
+    }
+
+    [Fact]
+    public void A_failed_row_ends_its_cause_with_one_full_stop()
+    {
+        var view = new DownloadsViewModel(Status([
+            Runtime("training", "1.2.0", RuntimePhase.Failed, 0, (long)(3.1 * Gb), problem: "The download did not finish. Try again."),
+        ]));
+
+        Assert.Contains("Try again. It resumes from", view.Rows[0].Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", view.Rows[0].Detail, StringComparison.Ordinal);
     }
 }

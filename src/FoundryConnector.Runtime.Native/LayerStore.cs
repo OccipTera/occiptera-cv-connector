@@ -22,6 +22,7 @@ public sealed class LayerStore
     public static string FolderFor(string layersRoot, string sha256) => Path.Combine(layersRoot, sha256[..FolderNameLength]);
 
     private readonly LayerDownloader _downloader;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
 
     public LayerStore(LayerDownloader downloader)
     {
@@ -39,6 +40,23 @@ public sealed class LayerStore
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(freshUrl);
 
+        // Two runtimes can download at once and share a layer (the base layer serves both roles): one lock per digest, so the second waits,
+        // finds the layer present and moves on, instead of both writing the same part file.
+        var gate = _locks.GetOrAdd(layer.Sha256, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureLockedAsync(layersRoot, layer, freshUrl, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task EnsureLockedAsync(
+        string layersRoot, BundleLayer layer, Func<Task<string>> freshUrl, IProgress<long>? progress, CancellationToken cancellationToken)
+    {
         Directory.CreateDirectory(layersRoot);
         var partPath = Path.Combine(layersRoot, layer.Sha256 + ".part");
         var finalPath = Path.Combine(layersRoot, layer.Sha256); // the code layer's file; an unpacked layer's folder is FolderFor

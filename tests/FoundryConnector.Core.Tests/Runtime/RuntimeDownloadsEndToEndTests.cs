@@ -166,8 +166,10 @@ public sealed class RuntimeDownloadsEndToEndTests : IDisposable
         // Resume: every range asked for after this starts at or after the checkpoint, and no finished layer is asked for again.
         _blob.OnRange = (_, _) => Task.CompletedTask;
         var before = _blob.Ranges.Count;
+        var apiCalls = _source.Requests.Count;
         await _downloads.ResumeAsync("tracking", CancellationToken.None);
         await WaitUntilAsync(() => Status().Phase == RuntimePhase.Ready);
+        Assert.Equal(apiCalls, _source.Requests.Count); // the links of the first request are still good: a resume does not depend on the server answering again
 
         var after = _blob.Ranges.Skip(before).ToList();
         Assert.DoesNotContain(after, r => r.Path == "/base.tar.gz");
@@ -215,6 +217,22 @@ public sealed class RuntimeDownloadsEndToEndTests : IDisposable
         await restarted.DownloadAsync("tracking", CancellationToken.None);
         await WaitUntilAsyncOn(restarted, RuntimePhase.Ready);
         Assert.All(_blob.Ranges.Skip(before).Where(r => r.Path == "/tracking.tar.gz"), r => Assert.True(r.Start >= 64));
+    }
+
+    [Fact]
+    public async Task A_failed_request_for_links_shows_its_cause_and_the_retry_succeeds()
+    {
+        _downloads.Expect(new Dictionary<string, string> { ["tracking"] = "1.2.0" });
+        await _downloads.WaitForChecksAsync();
+        _source.Error = new ConnectorApiException(503, "api.unavailable", "unavailable");
+
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await WaitUntilAsync(() => Status().Phase == RuntimePhase.Failed);
+        Assert.Contains("did not answer", Status().Problem, StringComparison.Ordinal);
+
+        _source.Error = null;
+        await _downloads.DownloadAsync("tracking", CancellationToken.None);
+        await WaitUntilAsync(() => Status().Phase == RuntimePhase.Ready);
     }
 
     private static async Task WaitUntilAsyncOn(RuntimeDownloads downloads, RuntimePhase phase) =>
