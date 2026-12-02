@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private bool _closing;
     private bool _firstViewShown;
     private bool _busy;
-    private Func<Task>? _retry;
+    private readonly Dictionary<string, Func<Task>> _retries = new(StringComparer.Ordinal);
     private BellState? _bellDrawn;
     private bool _pauseSpinning;
     private bool _resumeSpinning;
@@ -555,7 +555,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _retry = () => Act(spec, action);
+        _retries[spec.Key] = () => Act(spec, action);
         ClearProblem();
         var outcome = await _presenter.RunAsync(spec, action);
         if (outcome?.Problem is { } problem)
@@ -680,7 +680,7 @@ public partial class MainWindow : Window
         SetBusy(true);
         try
         {
-            _retry = DetachAsync;
+            _retries[ActivitySpecs.DetachKey] = DetachAsync;
             ClearProblem();
             var outcome = await _presenter.RunAsync(ActivitySpecs.Detach(), DetachWorkAsync);
             if (outcome?.Problem is { } problem)
@@ -772,7 +772,7 @@ public partial class MainWindow : Window
         _activity.ClearRequested += DismissFailure;
         _activity.RetryRequested += async () =>
         {
-            if (_retry is { } retry)
+            if (_presenter.Activity.Current is { Phase: ActivityPhase.Failed } failed && _retries.TryGetValue(failed.Spec.Key, out var retry))
             {
                 await retry();
             }
