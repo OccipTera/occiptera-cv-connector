@@ -39,6 +39,27 @@ public sealed class ControlAdapterTests : IDisposable
             return Task.FromResult(PairAnswer ?? throw new ConnectorApiException(400, "pair.rejected", "the code was not accepted"));
         }
 
+        /// <summary>What an unpair call throws, when set; every call is recorded in <see cref="Events"/>.</summary>
+        public Exception? UnpairError { get; set; }
+
+        public Func<CancellationToken, Task>? OnUnpair { get; set; }
+
+        public List<string> Events { get; } = [];
+
+        public async Task UnpairAsync(CancellationToken cancellationToken)
+        {
+            Events.Add("unpair");
+            if (OnUnpair is not null)
+            {
+                await OnUnpair(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (UnpairError is not null)
+            {
+                throw UnpairError;
+            }
+        }
+
         public Task<HeartbeatResponse> HeartbeatAsync(HeartbeatRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
@@ -227,6 +248,138 @@ public sealed class ControlAdapterTests : IDisposable
         Assert.Equal(1, _secrets.DeleteCount);
         Assert.Equal(string.Empty, _configStore.Config.ApiBaseUrl);
         Assert.Equal(string.Empty, _configStore.Config.MachineName);
+    }
+
+    [Fact]
+    public async Task UnpairAsync_CallsServerThenClearsLocal()
+    {
+        var credentialWhenServerCalled = true;
+        _api.OnUnpair = _ =>
+        {
+            // The server is told while the credential and the saved address still exist.
+            credentialWhenServerCalled = _secrets.Credential is not null && _configStore.Config.MachineName == "Desk PC";
+            return Task.CompletedTask;
+        };
+
+        var outcome = await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.Equal(["unpair"], _api.Events);
+        Assert.True(credentialWhenServerCalled);
+        Assert.True(outcome.ServerNotified);
+        Assert.Equal(ControlAdapter.Unpaired, outcome.Message);
+        Assert.Null(_secrets.Credential);
+        Assert.Equal(string.Empty, _configStore.Config.ApiBaseUrl);
+        Assert.Equal(string.Empty, _configStore.Config.MachineName);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnreachableErrors))]
+    public async Task UnpairAsync_ServerUnreachable_StillClearsLocal(Exception error)
+    {
+        _api.UnpairError = error;
+
+        var outcome = await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.False(outcome.ServerNotified);
+        Assert.Contains("Remove", outcome.Message, StringComparison.Ordinal);
+        Assert.Contains("web app", outcome.Message, StringComparison.Ordinal);
+        Assert.Null(_secrets.Credential);
+        Assert.Equal(string.Empty, _configStore.Config.MachineName);
+        Assert.Contains(_log.Warnings, w => w.Contains("could not be told"));
+        Assert.DoesNotContain(_log.All, l => l.Contains(Credential));
+    }
+
+    public static TheoryData<Exception> UnreachableErrors() => new()
+    {
+        new HttpRequestException("no route"),
+        new ConnectorApiException(0, "http.unreachable", "the API could not be reached"),
+        new ConnectorApiException(500, "http.500", "server error"),
+        new TaskCanceledException("timed out"),
+    };
+
+    [Fact]
+    public async Task UnpairAsync_ServerNotAnswering_IsGivenUpOnAfterTheTimeout()
+    {
+        var control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", _address, development: false, _log) { UnpairServerTimeout = TimeSpan.FromMilliseconds(50) };
+        _api.OnUnpair = token => Task.Delay(Timeout.Infinite, token);
+
+        var outcome = await control.UnpairAsync(CancellationToken.None);
+
+        Assert.False(outcome.ServerNotified);
+        Assert.Null(_secrets.Credential);
+    }
+
+    [Fact]
+    public async Task UnpairAsync_AlreadyRevoked_StillClears()
+    {
+        _api.UnpairError = new ConnectorApiException(401, "connector.revoked", "the credential was revoked");
+
+        var outcome = await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.True(outcome.ServerNotified);
+        Assert.Null(_secrets.Credential);
+        Assert.Equal(string.Empty, _configStore.Config.ApiBaseUrl);
+        Assert.Empty(_log.Warnings);
+    }
+
+    [Fact]
+    public async Task UnpairAsync_WithNoCredential_DoesNotCallTheServer()
+    {
+        _secrets.Credential = null;
+
+        var outcome = await _control.UnpairAsync(CancellationToken.None);
+
+        Assert.Empty(_api.Events);
+        Assert.True(outcome.ServerNotified);
+    }
+
+    [Fact]
+    public async Task GetStatus_AfterUnpair_IsNotPaired()
+    {
+        // The loop was running: its snapshot says Idle, and nothing tells it the credential is gone but the unpairing.
+        var api = new FakeConnectorApi();
+        var loop = new WorkLoop(api, _probe, _runtime, new AssignmentValidator(), _power, _configStore, _secrets, "0.1.0", _log, _clock);
+        var control = new ControlAdapter(
+            loop, api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", _address, development: false, _log);
+        var run = loop.RunAsync(CancellationToken.None);
+        while (loop.Snapshot.State != LoopState.Idle)
+        {
+            await Task.Delay(5);
+        }
+
+        await control.UnpairAsync(CancellationToken.None);
+        var status = await control.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(ConnectorState.NotPaired, status.State);
+        Assert.False(status.Paired);
+        Assert.Null(status.AccountName);
+        Assert.Null(status.Attention);
+
+        for (var i = 0; i < 400 && !run.IsCompleted; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(30));
+            await Task.Delay(5);
+        }
+
+        await run;
+    }
+
+    [Fact]
+    public async Task GetStatus_WithoutACredential_IsNotPaired_WhateverTheLoopSaid()
+    {
+        _secrets.Credential = null;
+
+        var status = await _control.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(ConnectorState.NotPaired, status.State);
+        Assert.Null(status.Attention);
     }
 
     [Fact]

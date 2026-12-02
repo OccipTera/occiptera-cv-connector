@@ -139,7 +139,8 @@ public interface IConnectorControl
     /// its own). The credential is stored by the service; nothing of it comes back.</summary>
     Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken);
 
-    Task UnpairAsync(CancellationToken cancellationToken);
+    /// <summary>Unlinks this machine: the server is told first (best effort), then the credential and the saved address are removed and the loop is stopped.</summary>
+    Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken);
 
     Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken);
 
@@ -154,6 +155,9 @@ public interface IConnectorControl
 }
 
 public sealed record PairOutcome(bool Ok, string? Message, string? AccountName);
+
+/// <summary>What an unpairing did: <paramref name="ServerNotified"/> is false when the server could not be told, and <paramref name="Message"/> then says what the person must do in the web app.</summary>
+public sealed record UnpairOutcome(bool ServerNotified, string Message);
 
 /// <summary>Who is calling the pipe, decided by the service from the operating system, never from what the caller says.</summary>
 public enum CallerKind

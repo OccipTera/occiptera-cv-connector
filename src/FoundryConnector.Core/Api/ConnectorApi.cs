@@ -13,6 +13,9 @@ public interface IConnectorApi
     /// <summary>The long poll: an assignment, or null when the server had nothing within its poll window (HTTP 204).</summary>
     Task<Assignment?> NextAssignmentAsync(OfferRequest offer, CancellationToken cancellationToken);
 
+    /// <summary>Unlinks this machine: the server revokes the calling credential, and only that one (HTTP 204). A second call with the revoked credential is 401 <c>connector.revoked</c>.</summary>
+    Task UnpairAsync(CancellationToken cancellationToken);
+
     Task ReleaseAsync(string attemptId, ReleaseRequest request, CancellationToken cancellationToken);
 
     Task StoppedAsync(string attemptId, StoppedRequest request, CancellationToken cancellationToken);

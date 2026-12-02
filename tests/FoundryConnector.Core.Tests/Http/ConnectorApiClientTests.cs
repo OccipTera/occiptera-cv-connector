@@ -79,6 +79,31 @@ public class ConnectorApiClientTests : IDisposable
         $$"""{ "status": {{status}}, "code": "{{code}}", "detail": "{{detail}}" }""";
 
     [Fact]
+    public async Task Unpair_posts_to_unpair_with_the_connector_credential_and_no_body()
+    {
+        _handler.Enqueue(HttpStatusCode.NoContent, string.Empty);
+
+        await _client.UnpairAsync(CancellationToken.None);
+
+        var request = _handler.Requests.Single();
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("https://api.example.com/connector/v1/unpair", request.RequestUri!.ToString());
+        Assert.Equal($"Connector {Credential}", _handler.AuthorizationHeaders.Single());
+        Assert.Equal(string.Empty, _handler.Bodies.Single());
+    }
+
+    [Fact]
+    public async Task Unpair_with_a_revoked_credential_is_reported_as_revoked_and_not_retried()
+    {
+        _handler.Enqueue(HttpStatusCode.Unauthorized, Problem(401, "connector.revoked", "the credential was revoked"));
+
+        var error = await Assert.ThrowsAsync<ConnectorApiException>(() => _client.UnpairAsync(CancellationToken.None));
+
+        Assert.True(error.Revoked);
+        Assert.Single(_handler.Requests);
+    }
+
+    [Fact]
     public async Task Pair_sends_no_authorization_header_and_reads_the_credential_from_the_answer()
     {
         _handler.Enqueue(HttpStatusCode.Created,

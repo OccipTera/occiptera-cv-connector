@@ -119,8 +119,7 @@ public sealed class ControlDispatcher(IConnectorControl control)
             }
 
             case Operations.Unpair:
-                await control.UnpairAsync(ct).ConfigureAwait(false);
-                return Ok(null);
+                return Ok(await control.UnpairAsync(ct).ConfigureAwait(false));
             case Operations.RunChecks:
                 return Ok(await control.RunChecksAsync(ct).ConfigureAwait(false));
             case Operations.OpenLogs:

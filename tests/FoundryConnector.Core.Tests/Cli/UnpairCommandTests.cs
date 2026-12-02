@@ -51,6 +51,20 @@ public sealed class UnpairCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Unpair_that_could_not_tell_the_server_says_to_remove_the_machine_in_the_web_app()
+    {
+        var data = System.Text.Json.JsonSerializer.SerializeToElement(
+            new FoundryConnector.Ipc.UnpairOutcome(false, "Unlinked here, the server was not reached. Remove it in the web app."), FoundryConnector.Ipc.PipeJson.Options);
+        PipeClient.Transport = (_, _, _) => Task.FromResult(new PipeResult(true, true, null, data));
+
+        var code = await Dispatch("unpair");
+
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.Contains("Remove it in the web app", _streams.OutText);
+        Assert.DoesNotContain("its credential is gone", _streams.OutText);
+    }
+
+    [Fact]
     public async Task Unpair_with_no_service_exits_three_and_says_how_to_start_it()
     {
         NoService();

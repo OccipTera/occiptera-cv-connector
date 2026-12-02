@@ -70,6 +70,15 @@ public sealed class FakeConnectorApi : IConnectorApi
         return Task.FromResult(Assignments.Count > 0 ? Assignments.Dequeue() : null);
     }
 
+    /// <summary>When set, the unpair call fails with it (after being recorded).</summary>
+    public Exception? UnpairError { get; set; }
+
+    public Task UnpairAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add(new ApiCall("unpair", null));
+        return UnpairError is null ? Task.CompletedTask : throw UnpairError;
+    }
+
     public Task ReleaseAsync(string attemptId, ReleaseRequest request, CancellationToken cancellationToken)
     {
         Calls.Add(new ApiCall("release", request));

@@ -126,6 +126,32 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_loop_told_the_machine_was_unpaired_stops_and_runs_again_after_a_new_pairing()
+    {
+        var first = RunLoop();
+        await WaitUntilAsync(() => _loop.Snapshot.State == LoopState.Idle && _api.Calls.Any(c => c.Name == "next"));
+
+        _secrets.Credential = null;
+        _loop.ResetAfterUnpair();
+        await CompleteAsync(first);
+
+        Assert.Equal(LoopState.NotPaired, _loop.Snapshot.State);
+        Assert.Null(_loop.Snapshot.LastError);
+        var callsAfterFirst = _api.Calls.Count;
+
+        // The host starts the loop again once a credential appears: the stop of the first run must not carry over.
+        _secrets.Credential = new Secret(Credential);
+        var second = RunLoop();
+        await WaitUntilAsync(() => _api.Calls.Count > callsAfterFirst + 1 && _api.Calls.Skip(callsAfterFirst).Any(c => c.Name == "next"));
+
+        Assert.False(second.IsCompleted);
+        Assert.Equal(LoopState.Idle, _loop.Snapshot.State);
+
+        _cts.Cancel();
+        await CompleteAsync(second);
+    }
+
+    [Fact]
     public async Task A_revoked_heartbeat_deletes_the_credential_and_stops_the_loop()
     {
         _api.HeartbeatError = new ConnectorApiException(401, "connector.revoked", "the credential was revoked");
