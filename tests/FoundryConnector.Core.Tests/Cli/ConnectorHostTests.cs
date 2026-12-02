@@ -77,8 +77,12 @@ public sealed class ConnectorHostTests : IDisposable
         var host = new ConnectorHost(
             paths, secrets, new HttpClient(), loop, control, withPipe ? new FakeCallerResolver() : null,
             log, new FakeMetrics());
+        control.StopHost = host.RequestStop; // as the composition root does
+        _control = control;
         return (host, loop, clock, secrets, log);
     }
+
+    private ControlAdapter? _control;
 
     private sealed class FakeCallerResolver : ICallerResolver
     {
@@ -96,6 +100,24 @@ public sealed class ConnectorHostTests : IDisposable
         await WaitUntilAsync(() => log.All.Any(l => l.Contains("not paired")));
 
         cts.Cancel();
+        var finished = await Task.WhenAny(runTask, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(runTask, finished);
+        await runTask;
+        await host.DisposeAsync();
+        Assert.Contains(log.All, l => l.Contains("the connector has stopped"));
+    }
+
+    [Fact]
+    public async Task Shutdown_through_the_control_ends_the_host_without_a_token_and_logs_the_stop()
+    {
+        var (host, _, _, _, log) = BuildHost(paired: false, withPipe: false);
+        using var never = new CancellationTokenSource();
+
+        var runTask = host.RunAsync(never.Token);
+        await WaitUntilAsync(() => log.All.Any(l => l.Contains("not paired")));
+
+        await _control!.ShutdownAsync(CancellationToken.None);
+
         var finished = await Task.WhenAny(runTask, Task.Delay(TimeSpan.FromSeconds(10)));
         Assert.Same(runTask, finished);
         await runTask;

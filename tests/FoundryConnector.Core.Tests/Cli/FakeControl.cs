@@ -86,4 +86,10 @@ public sealed class FakeControl : IConnectorControl
         Calls.Add("logs");
         return Task.FromResult(@"C:\ProgramData\FoundryConnector\logs");
     }
+
+    public Task ShutdownAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("shutdown");
+        return Task.CompletedTask;
+    }
 }

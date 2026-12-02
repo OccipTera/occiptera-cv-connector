@@ -125,6 +125,9 @@ public sealed class ControlDispatcher(IConnectorControl control)
                 return Ok(await control.RunChecksAsync(ct).ConfigureAwait(false));
             case Operations.OpenLogs:
                 return Ok(new { folder = await control.GetLogsFolderAsync(ct).ConfigureAwait(false) });
+            case Operations.Shutdown:
+                await control.ShutdownAsync(ct).ConfigureAwait(false);
+                return Ok(null);
             default:
                 return Refuse("The request is not understood.");
         }

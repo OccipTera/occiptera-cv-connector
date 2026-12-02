@@ -117,4 +117,11 @@ public sealed class FakePipeClient : IConnectorPipeClient
         Check();
         return Task.FromResult(LogsFolder);
     }
+
+    public Task ShutdownAsync(CancellationToken cancellationToken)
+    {
+        Calls.Add("shutdown");
+        Check();
+        return Task.CompletedTask;
+    }
 }

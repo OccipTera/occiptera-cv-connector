@@ -83,9 +83,17 @@ public sealed class RunCommand : Command
             .Build();
 
         var stopping = new CancellationTokenSource();
-        hostBuilder.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() => stopping.Cancel());
+        var lifetime = hostBuilder.Services.GetRequiredService<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Register(() => stopping.Cancel());
 
-        var runTask = host.RunAsync(stopping.Token);
+        // The host can end on its own (the tray's Exit): the service then leaves with a clean stop, which the service manager does not restart.
+        var runTask = host.RunAsync(stopping.Token).ContinueWith(
+            t =>
+            {
+                lifetime.StopApplication();
+                return t;
+            },
+            TaskScheduler.Default).Unwrap();
         await hostBuilder.RunAsync(CancellationToken.None).ConfigureAwait(false);
         await runTask.ConfigureAwait(false);
         context.Write("The service has stopped.");

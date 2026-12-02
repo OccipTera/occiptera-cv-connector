@@ -103,6 +103,12 @@ public class ControlPipeTests
             Calls.Add("logs");
             return Task.FromResult(@"C:\ProgramData\FoundryConnector\logs");
         }
+
+        public Task ShutdownAsync(CancellationToken cancellationToken)
+        {
+            Calls.Add("shutdown");
+            return Task.CompletedTask;
+        }
     }
 
     private static string Request(string op, object? args = null) =>
@@ -143,6 +149,11 @@ public class ControlPipeTests
     [InlineData("runtimeStop", CallerKind.Other, true, false)]
     [InlineData("runtimeStop", CallerKind.Interactive, true, true)]
     [InlineData("runtimeStop", CallerKind.Administrator, true, true)]
+    // Exit: anyone signed in at the machine may end the service (like pause and stop-run), nobody else
+    [InlineData("shutdown", CallerKind.Other, true, false)]
+    [InlineData("shutdown", CallerKind.Interactive, true, true)]
+    [InlineData("shutdown", CallerKind.Interactive, false, true)]
+    [InlineData("shutdown", CallerKind.Administrator, true, true)]
     [InlineData("pair", CallerKind.Other, false, false)]
     [InlineData("pair", CallerKind.Interactive, false, true)]
     [InlineData("pair", CallerKind.Interactive, true, false)]   // a second person cannot move a paired machine to their account
@@ -160,6 +171,30 @@ public class ControlPipeTests
     }
 
     // ----- the dispatcher -----
+
+    [Fact]
+    public async Task Shutdown_reaches_the_service_once_for_a_person_signed_in_and_never_for_anyone_else()
+    {
+        var control = new FakeControl(paired: true);
+        var dispatcher = new ControlDispatcher(control);
+
+        var refused = Parse(await dispatcher.HandleAsync(Request("shutdown"), CallerKind.Other, CancellationToken.None));
+        Assert.False(refused.GetProperty("ok").GetBoolean());
+        Assert.DoesNotContain("shutdown", control.Calls);
+
+        var answer = Parse(await dispatcher.HandleAsync(Request("shutdown"), CallerKind.Interactive, CancellationToken.None));
+        Assert.True(answer.GetProperty("ok").GetBoolean());
+        Assert.Single(control.Calls, "shutdown");
+    }
+
+    [Fact]
+    public async Task A_failing_shutdown_answers_a_plain_sentence_without_the_exception_text()
+    {
+        var dispatcher = new ControlDispatcher(new ThrowingControl());
+        var answer = Parse(await dispatcher.HandleAsync(Request("shutdown"), CallerKind.Interactive, CancellationToken.None));
+        Assert.False(answer.GetProperty("ok").GetBoolean());
+        Assert.DoesNotContain("secret-detail", answer.GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task A_refused_caller_never_reaches_the_service()
@@ -289,6 +324,8 @@ public class ControlPipeTests
         public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
         public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+
+        public Task ShutdownAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
     }
 
     [Fact]

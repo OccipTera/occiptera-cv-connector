@@ -48,7 +48,7 @@ internal static class Program
         using var tray = new TrayApp(controller, theme);
         HookUnhandledExceptions(application, theme);
 
-        singleInstance.WaitForSignals(() => application.Dispatcher.BeginInvoke(tray.ShowMainWindow));
+        singleInstance.WaitForSignals(() => application.Dispatcher.BeginInvoke(tray.OpenApplication));
         singleInstance.WaitForPairSignals(() => application.Dispatcher.BeginInvoke(tray.ShowPairingOrMainWindow));
         if (pair)
         {
@@ -56,7 +56,7 @@ internal static class Program
         }
         else if (HasArgument(args, OpenArgument))
         {
-            application.Dispatcher.BeginInvoke(tray.ShowMainWindow);
+            application.Dispatcher.BeginInvoke(tray.OpenApplication);
         }
 
         application.Run();

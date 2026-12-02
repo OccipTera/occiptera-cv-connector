@@ -232,7 +232,7 @@ public sealed class TrayFlyoutViewModel
 
     private static FlyoutItem Open() => new(FlyoutAction.OpenWindow, "Open Foundry Connector", "app", Emphasis: true);
 
-    private static FlyoutItem Quit() => new(FlyoutAction.Quit, "Quit tray (the connector keeps running)", null, Muted: true);
+    private static FlyoutItem Quit() => new(FlyoutAction.Quit, "Exit", null, Muted: true);
 
     private static FlyoutEntry Row(FlyoutItem item) => new(item);
 }

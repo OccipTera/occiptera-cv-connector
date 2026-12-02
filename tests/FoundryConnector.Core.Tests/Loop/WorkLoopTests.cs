@@ -479,6 +479,66 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task After_begin_exit_a_late_assignment_is_put_back_and_no_worker_starts()
+    {
+        _loop.BeginExit();
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _loop.Snapshot.State != LoopState.NotPaired || _api.Calls.Count > 2);
+        for (var i = 0; i < 20; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(WorkLoop.IdleTickSeconds));
+            await Task.Delay(5);
+        }
+
+        Assert.Empty(_runtime.Processes);
+        Assert.Empty(_api.Stopped);
+        Assert.Empty(_loop.Snapshot.Runs ?? []);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
+    public async Task Exit_through_the_control_reports_the_run_as_user_stopped_before_the_host_is_asked_to_stop()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        var control = new FoundryConnector.Cli.Host.ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new FoundryConnector.Doctor.DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", new FoundryConnector.Http.ApiAddress(new Uri("https://api.example.com")), development: false, _log)
+        {
+            ShutdownAnswerDelay = TimeSpan.FromMilliseconds(10),
+        };
+        var stoppedAtHostStop = new TaskCompletionSource<int>();
+        control.StopHost = () => stoppedAtHostStop.TrySetResult(_api.Stopped.Count);
+
+        await control.ShutdownAsync(CancellationToken.None);
+        // The worker leaves when asked to cancel.
+        var deadline = Environment.TickCount64 + 5000;
+        while (!stoppedAtHostStop.Task.IsCompleted && Environment.TickCount64 < deadline)
+        {
+            if (_loop.Snapshot.Runs?.Any(r => r.Stopping) == true)
+            {
+                _runtime.Processes[0].Exit(new ProcessExit(0, false, false, "stopped"));
+            }
+
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(10);
+        }
+
+        Assert.True(stoppedAtHostStop.Task.IsCompleted, "the host was never asked to stop");
+        Assert.Equal(1, await stoppedAtHostStop.Task);
+        Assert.Equal(StopReasons.UserStopped, _api.Stopped.Single().Reason);
+        var refused = await Assert.ThrowsAsync<FoundryConnector.Ipc.ControlRefusedException>(() => control.GetStatusAsync(CancellationToken.None));
+        Assert.Equal(FoundryConnector.Ipc.ControlMessages.ShuttingDown, refused.Message);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
     public async Task A_run_stopped_from_the_tray_is_reported_as_user_stopped()
     {
         _api.Assignments.Enqueue(Assignment());
