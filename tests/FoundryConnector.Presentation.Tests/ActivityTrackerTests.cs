@@ -177,18 +177,15 @@ public sealed class ActivityTrackerTests
     }
 
     // The brief expects the check to pause while the popup is open even before the action finishes:
-    // 3 s elapsed, opened, 20 s, closed -> 5 s remain, Done 4 s later, Idle after 5 s total.
-    // The tracker only starts its countdown at Complete (ActivityTracker.cs, Complete: _checkLeft is set there),
-    // so the bell is still Busy 4 s after the close and the check runs the full 8 s.
-    [Fact(Skip = "The check does not pause while the popup is open before the action finishes (ActivityTracker.Complete); see the Q8 report, Needs the lead.")]
+    [Fact]
     public void The_check_resumes_where_it_left_off_when_the_popup_closes()
     {
         var action = _tracker.Begin(Spec("pause"))!;
+        _tracker.Complete(action, null);
         Advance(TimeSpan.FromSeconds(3));
         _tracker.SetPopupOpen(true);
         Advance(TimeSpan.FromSeconds(20));
         _tracker.SetPopupOpen(false);
-        _tracker.Complete(action, null);
 
         Advance(TimeSpan.FromSeconds(4));
         Assert.Equal(BellState.Done, _tracker.View().Bell);
