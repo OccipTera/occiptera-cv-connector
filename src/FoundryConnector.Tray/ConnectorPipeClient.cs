@@ -44,6 +44,9 @@ public interface IConnectorPipeClient
 
     /// <summary>The folder of the sanitized log (readable by every user of the machine).</summary>
     Task<string> GetLogsFolderAsync(CancellationToken cancellationToken);
+
+    /// <summary>Stop the whole service (the tray's Exit). Running work ends as stopped by the user; the service answers first, then stops.</summary>
+    Task ShutdownAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -130,6 +133,9 @@ public sealed class ConnectorPipeClient : IConnectorPipeClient
             ? folder.GetString() ?? string.Empty
             : throw new PipeCallFailedException("The service's answer is not understood.");
     }
+
+    public Task ShutdownAsync(CancellationToken cancellationToken) =>
+        CallAsync(Operations.Shutdown, null, cancellationToken);
 
     /// <summary>The data of an operation that must answer with some: an empty answer is not understood.</summary>
     private static JsonElement Require(JsonElement data) =>

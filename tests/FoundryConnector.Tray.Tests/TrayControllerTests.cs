@@ -30,6 +30,99 @@ public sealed class TrayControllerTests
     }
 
     [Fact]
+    public async Task Exit_sends_shutdown_to_the_service()
+    {
+        var client = new FakePipeClient();
+        var controller = new TrayController(client);
+
+        await controller.ExitAsync(CancellationToken.None);
+
+        Assert.Equal(["shutdown"], client.Calls);
+    }
+
+    [Fact]
+    public async Task Exit_with_the_service_already_down_is_not_an_error()
+    {
+        var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };
+        var controller = new TrayController(client);
+
+        await controller.ExitAsync(CancellationToken.None);
+
+        Assert.Contains("shutdown", client.Calls);
+    }
+
+    [Fact]
+    public async Task Exit_refused_by_the_service_still_reports_the_refusal()
+    {
+        var client = new FakePipeClient { FailWith = new PipeCallFailedException("This account cannot control the connector.") };
+        var controller = new TrayController(client);
+
+        await Assert.ThrowsAsync<PipeCallFailedException>(() => controller.ExitAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Opening_with_the_service_running_starts_nothing()
+    {
+        var client = new FakePipeClient();
+        var starts = new List<ElevatedStart>();
+        var controller = new TrayController(client);
+
+        var result = await controller.EnsureServiceRunningAsync(s => { starts.Add(s); return Task.FromResult(new ElevatedResult(ElevatedOutcome.Done)); }, @"C:\Windows\System32");
+
+        Assert.Equal(ServiceStartResult.AlreadyRunning, result);
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public async Task Opening_with_the_service_stopped_starts_it_with_the_fixed_elevated_command_and_waits_for_the_pipe()
+    {
+        var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };
+        var starts = new List<ElevatedStart>();
+        var controller = new TrayController(client);
+
+        var result = await controller.EnsureServiceRunningAsync(
+            s =>
+            {
+                starts.Add(s);
+                client.FailWith = null; // the service is up once sc.exe has run
+                return Task.FromResult(new ElevatedResult(ElevatedOutcome.Done));
+            },
+            @"C:\Windows\System32",
+            _ => Task.CompletedTask);
+
+        Assert.Equal(ServiceStartResult.Started, result);
+        var start = Assert.Single(starts);
+        Assert.Equal(SafeLaunch.StartServiceStart(@"C:\Windows\System32"), start);
+    }
+
+    [Fact]
+    public async Task Opening_with_a_refused_administrator_prompt_changes_nothing()
+    {
+        var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };
+        var controller = new TrayController(client);
+
+        var result = await controller.EnsureServiceRunningAsync(
+            _ => Task.FromResult(new ElevatedResult(ElevatedOutcome.Cancelled)), @"C:\Windows\System32", _ => Task.CompletedTask);
+
+        Assert.Equal(ServiceStartResult.Declined, result);
+    }
+
+    [Fact]
+    public async Task Opening_when_the_start_fails_or_the_service_never_answers_says_failed()
+    {
+        var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };
+        var controller = new TrayController(client);
+
+        var failed = await controller.EnsureServiceRunningAsync(
+            _ => Task.FromResult(new ElevatedResult(ElevatedOutcome.Failed, 1060)), @"C:\Windows\System32", _ => Task.CompletedTask);
+        var silent = await controller.EnsureServiceRunningAsync(
+            _ => Task.FromResult(new ElevatedResult(ElevatedOutcome.Done)), @"C:\Windows\System32", _ => Task.CompletedTask);
+
+        Assert.Equal(ServiceStartResult.Failed, failed);
+        Assert.Equal(ServiceStartResult.Failed, silent);
+    }
+
+    [Fact]
     public async Task Refresh_with_no_service_says_the_service_is_not_running()
     {
         var client = new FakePipeClient { FailWith = new ServiceNotRunningException() };

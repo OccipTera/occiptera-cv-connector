@@ -139,6 +139,12 @@ public interface IConnectorControl
 
     /// <summary>The folder of the sanitized log (readable by every user of the machine).</summary>
     Task<string> GetLogsFolderAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stop the whole service: running work ends as stopped by the user through the loop's graceful path, then the process exits. The answer goes back
+    /// before the stop starts, so the caller is not left waiting on a pipe that is closing.
+    /// </summary>
+    Task ShutdownAsync(CancellationToken cancellationToken);
 }
 
 public sealed record PairOutcome(bool Ok, string? Message, string? AccountName);
@@ -173,11 +179,12 @@ public static class Operations
     public const string RuntimePause = "runtimePause";
     public const string RuntimeResume = "runtimeResume";
     public const string RuntimeStop = "runtimeStop";
+    public const string Shutdown = "shutdown";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Status, Pause, Resume, StopCurrentRun, Pair, Unpair, RunChecks, OpenLogs,
-        StopRun, SetGpuEnabled, RuntimeDownload, RuntimePause, RuntimeResume, RuntimeStop,
+        StopRun, SetGpuEnabled, RuntimeDownload, RuntimePause, RuntimeResume, RuntimeStop, Shutdown,
     };
 }
 

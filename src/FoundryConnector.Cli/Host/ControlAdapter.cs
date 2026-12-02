@@ -308,6 +308,46 @@ public sealed class ControlAdapter(
     }
 
     public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) => Task.FromResult(logsFolder);
+
+    /// <summary>What ends the host: the console run's token or the Windows service's lifetime. Set by the host; null in a test without one.</summary>
+    public Action? StopHost { get; set; }
+
+    /// <summary>How long the answer has to reach the pipe before the stop begins.</summary>
+    public TimeSpan ShutdownAnswerDelay { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The longest the runs are given to end as stopped by the user before the host stops anyway (the loop's own grace applies after).</summary>
+    public TimeSpan ShutdownRunsLimit { get; init; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// The tray's Exit: answers at once, then ends every run as stopped by the user (the server offers a re-run), waits for them to settle, and
+    /// asks the host to stop. The stop is clean, so the service manager does not count it as a failure and does not restart the service.
+    /// </summary>
+    public Task ShutdownAsync(CancellationToken cancellationToken)
+    {
+        log?.Info("the connector was asked to exit");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(ShutdownAnswerDelay).ConfigureAwait(false);
+                loop.StopCurrentRun();
+                var limit = Now + ShutdownRunsLimit;
+                while ((loop.Snapshot.Runs ?? []).Count > 0 && Now < limit)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log?.Warning($"the runs could not be ended before exit: {ex.GetType().Name}");
+            }
+            finally
+            {
+                StopHost?.Invoke();
+            }
+        }, CancellationToken.None);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>What a failed pairing says to the person, in words with the fix (04 section 2a). Nothing of the server's answer but its code is used.</summary>

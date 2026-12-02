@@ -40,7 +40,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal(
             [
                 "Open Foundry Connector", "Pause new work", "Stop the current run…", "---",
-                "Downloads [1 active]", "Open Foundry", "Show logs", "Run checks", "---", "Quit tray (the connector keeps running)",
+                "Downloads [1 active]", "Open Foundry", "Show logs", "Run checks", "---", "Exit",
             ],
             Rows(view));
         Assert.True(view.Entries[1].Item!.HasSubmenu);
@@ -78,7 +78,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal(FlyoutDot.Success, view.Dot);
         Assert.Null(view.ProgressPercent);
         Assert.Equal(
-            ["Open Foundry Connector", "Pause new work", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Quit tray (the connector keeps running)"],
+            ["Open Foundry Connector", "Pause new work", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Exit"],
             Rows(view));
     }
 
@@ -104,7 +104,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal($"No new work until {until.ToLocalTime():HH:mm}", view.Detail);
         Assert.Equal(FlyoutDot.Muted, view.Dot);
         Assert.Equal(
-            ["Open Foundry Connector", "Resume", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Quit tray (the connector keeps running)"],
+            ["Open Foundry Connector", "Resume", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Exit"],
             Rows(view));
         Assert.Equal("No new work until you resume", Flyout(Status(ConnectorState.Paused)).Detail);
     }
@@ -117,7 +117,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal("Foundry Connector · Not paired", view.Title);
         Assert.Equal("Pair this computer to run jobs", view.Detail);
         Assert.Equal(
-            ["Pair this computer", "Open Foundry Connector", "---", "Show logs", "Run checks", "---", "Quit tray (the connector keeps running)"],
+            ["Pair this computer", "Open Foundry Connector", "---", "Show logs", "Run checks", "---", "Exit"],
             Rows(view));
         Assert.Equal(FlyoutAction.Pair, view.Entries[0].Item!.Action);
         Assert.True(view.Entries[0].Item!.Emphasis);
@@ -131,7 +131,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal("Foundry Connector", view.Title);
         Assert.Equal("Jobs cannot run until it starts.", view.Detail);
         Assert.Equal(FlyoutDot.Danger, view.Dot);
-        Assert.Equal(["Open Foundry Connector", "---", "Quit tray (the connector keeps running)"], Rows(view));
+        Assert.Equal(["Open Foundry Connector", "---", "Exit"], Rows(view));
     }
 
     [Fact]

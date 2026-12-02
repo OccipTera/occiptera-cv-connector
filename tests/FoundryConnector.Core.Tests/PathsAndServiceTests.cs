@@ -60,6 +60,8 @@ public sealed class PathsAndServiceTests
         Assert.Contains($"\"{exe}\" run --service", create);
         Assert.DoesNotContain(commands, c => c.Contains("LocalSystem"));
         Assert.Contains(commands, c => c[0] == "failure" && c.Any(a => a.StartsWith("restart/", StringComparison.Ordinal)));
+        // A clean stop (the tray's Exit) must not count as a failure: with failureflag a non-zero exit would restart the service.
+        Assert.DoesNotContain(commands, c => c[0] == "failureflag");
         Assert.Contains(commands, c => c[0] == "sidtype");
     }
 

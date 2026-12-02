@@ -34,6 +34,11 @@ pairing is pasting the code there.
 Click the tray icon and choose **Open Foundry Connector** (or start it from the Start menu) to manage this computer. The window shows its state in words
 (Idle, Busy, Preparing, Paused, Needs attention, Not paired, Service not running) and refreshes every second while it is open. Closing it keeps the tray.
 
+**Exit** (the last entry of the tray menu) ends the whole connector: the tray closes and the service stops. Any person signed in at the computer may use it. A
+running job asks first; it then ends as stopped by you (the web app offers to run it again). The service stays stopped, and a clean stop is not a failure, so
+Windows does not restart it. Opening Foundry Connector again (the Start menu entry) starts the service; Windows asks for an administrator once, because only an
+administrator may start a service. If the prompt is refused the window opens and its **Start it** button asks again.
+
 - **Not paired:** the window offers **Pair** (the pairing code from the web app's My machines) and **Run checks**.
 - **Resources:** every GPU found, with how much memory is free and what it is doing. **Use for Foundry jobs** turns a GPU off or on. A GPU that is off
   gets no new jobs, and the web app shows it as off; with every GPU off the machine takes no GPU jobs. Turning off a GPU that is running a job asks

@@ -191,7 +191,22 @@ public sealed class ConnectorHost : IAsyncDisposable
         }
 
         log.Info($"the connector is starting ({version}, {(options.AsService ? "service" : "foreground")})");
-        return new ConnectorHost(paths, secrets, http, loop, control, callerResolver, log, metrics, downloads);
+        var host = new ConnectorHost(paths, secrets, http, loop, control, callerResolver, log, metrics, downloads);
+        control.StopHost = host.RequestStop;
+        return host;
+    }
+
+    /// <summary>Ends <see cref="RunAsync"/> as a stop does (the loop gets its grace). The service host leaves once <see cref="RunAsync"/> returns.</summary>
+    public void RequestStop()
+    {
+        try
+        {
+            _cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already gone.
+        }
     }
 
     /// <summary>

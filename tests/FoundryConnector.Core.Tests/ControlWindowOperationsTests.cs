@@ -62,6 +62,8 @@ public sealed class ControlWindowOperationsTests
 
         public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) => Task.FromResult("C:\\logs");
 
+        public Task ShutdownAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
         private Task Record(string call, string role)
         {
             Calls.Add($"{call}:{role}");

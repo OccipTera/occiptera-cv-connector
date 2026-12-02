@@ -260,6 +260,51 @@ public sealed class ControlAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task Shutdown_answers_first_and_then_asks_the_host_to_stop()
+    {
+        var stopped = new TaskCompletionSource();
+        var control = NewShutdownControl(() => stopped.TrySetResult());
+
+        await control.ShutdownAsync(CancellationToken.None);
+
+        // The answer is back before anything stops.
+        Assert.False(stopped.Task.IsCompleted);
+        Assert.Same(stopped.Task, await Task.WhenAny(stopped.Task, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Contains(_log.All, l => l.Contains("asked to exit"));
+    }
+
+    [Fact]
+    public async Task Shutdown_stops_the_host_even_when_there_is_nothing_running()
+    {
+        var count = 0;
+        var control = NewShutdownControl(() => Interlocked.Increment(ref count));
+
+        await control.ShutdownAsync(CancellationToken.None);
+        await WaitForAsync(() => Volatile.Read(ref count) == 1);
+
+        Assert.Equal(1, count);
+    }
+
+    private ControlAdapter NewShutdownControl(Action stopHost) => new(
+        _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+        new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+            _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+        "/tmp/logs", _address, development: false, _log)
+    {
+        StopHost = stopHost,
+        ShutdownAnswerDelay = TimeSpan.FromMilliseconds(150),
+    };
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = Environment.TickCount64 + 5000;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(20);
+        }
+    }
+
+    [Fact]
     public async Task Pair_without_an_address_and_with_the_placeholder_is_refused_before_any_call()
     {
         // The window sends no address; a build made without one holds the placeholder. Nothing may be sent to it.

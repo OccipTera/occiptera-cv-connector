@@ -96,4 +96,94 @@ public sealed class TrayController
 
     public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) =>
         _client.GetLogsFolderAsync(cancellationToken);
+
+    /// <summary>
+    /// The tray's Exit: asks the service to stop (it ends any run as stopped by the user first). A service that is already down is not an error: the
+    /// tray simply leaves. A refusal still throws, so the person is told and the tray stays.
+    /// </summary>
+    public async Task ExitAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _client.ShutdownAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ServiceNotRunningException)
+        {
+            // Nothing to stop.
+        }
+    }
+
+    private const int StartPolls = 20;
+
+    /// <summary>
+    /// Opening the application starts the service when it is stopped (after Exit, or a stop in Services). Starting a service needs an administrator, so it goes
+    /// through the same fixed elevated <c>sc.exe start</c> as the window's "Start it": the person sees one prompt, and a refused prompt changes nothing.
+    /// </summary>
+    public async Task<ServiceStartResult> EnsureServiceRunningAsync(
+        Func<ElevatedStart, Task<ElevatedResult>> runElevated,
+        string systemDirectory,
+        Func<TimeSpan, Task>? delay = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+            return ServiceStartResult.AlreadyRunning;
+        }
+        catch (ServiceNotRunningException)
+        {
+            // Stopped: start it below.
+        }
+        catch (PipeCallFailedException)
+        {
+            return ServiceStartResult.AlreadyRunning; // it answered, with a refusal: it is there
+        }
+
+        var result = await runElevated(SafeLaunch.StartServiceStart(systemDirectory)).ConfigureAwait(false);
+        if (result.Outcome == ElevatedOutcome.Cancelled)
+        {
+            return ServiceStartResult.Declined;
+        }
+
+        if (result.Outcome != ElevatedOutcome.Done)
+        {
+            return ServiceStartResult.Failed;
+        }
+
+        // The service needs a moment to open its pipe.
+        for (var attempt = 0; attempt < StartPolls; attempt++)
+        {
+            try
+            {
+                await _client.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+                return ServiceStartResult.Started;
+            }
+            catch (ServiceNotRunningException)
+            {
+                await (delay ?? (t => Task.Delay(t, cancellationToken)))(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+            }
+            catch (PipeCallFailedException)
+            {
+                return ServiceStartResult.Started;
+            }
+        }
+
+        return ServiceStartResult.Failed;
+    }
+}
+
+/// <summary>How "open the application starts the service" ended.</summary>
+public enum ServiceStartResult
+{
+    /// <summary>The service answered: nothing to start.</summary>
+    AlreadyRunning,
+
+    /// <summary>The service was stopped and now answers.</summary>
+    Started,
+
+    /// <summary>The administrator prompt was refused: nothing changed, and the window says the service is not running.</summary>
+    Declined,
+
+    /// <summary>The start failed or the service did not come up in time (it may not be installed).</summary>
+    Failed,
 }

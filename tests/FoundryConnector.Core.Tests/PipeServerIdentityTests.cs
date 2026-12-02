@@ -77,6 +77,8 @@ public sealed class PipeServerIdentityTests
             Task.FromResult<IReadOnlyList<CheckResult>>([]);
 
         public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken) => Task.FromResult("C:\\logs");
+
+        public Task ShutdownAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class Caller : ICallerResolver

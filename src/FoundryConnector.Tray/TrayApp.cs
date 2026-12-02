@@ -85,6 +85,7 @@ public sealed class TrayApp : IDisposable
     private async Task ShowPairingOrMainWindowAsync()
     {
         StatusDto? status = null;
+        await StartServiceIfStoppedAsync();
         try
         {
             status = await _controller.GetStatusAsync(CancellationToken.None);
@@ -234,8 +235,50 @@ public sealed class TrayApp : IDisposable
                 Fire(ShowChecksAsync);
                 break;
             case FlyoutAction.Quit:
-                Application.Current.Shutdown();
+                Fire(ExitAsync);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Exit: with a run going the person confirms first; the service is then asked to stop (its runs end as stopped by the user) and the tray leaves with it.
+    /// A service that is already down just lets the tray leave.
+    /// </summary>
+    private async Task ExitAsync()
+    {
+        if (_view?.Status is { } status && (status.CurrentRun is not null || status.Runs is { Count: > 0 }))
+        {
+            var confirmed = ConfirmWindow.Ask(
+                _theme, null, "Exit Foundry Connector?",
+                "A job is running on this computer. Exiting stops it and marks it as stopped by you; the web app offers to run it again. Foundry Connector stays off until you open it again.",
+                "Exit", danger: true, glyph: "cstop");
+            if (!confirmed)
+            {
+                return;
+            }
+        }
+
+        await _controller.ExitAsync(CancellationToken.None);
+        Application.Current.Shutdown();
+    }
+
+    /// <summary>The Start menu entry and <c>--open</c>: the application is being opened, so a stopped service is started first (one administrator prompt).</summary>
+    public void OpenApplication() => Fire(async () =>
+    {
+        await StartServiceIfStoppedAsync();
+        ShowMainWindow();
+    });
+
+    private async Task StartServiceIfStoppedAsync()
+    {
+        try
+        {
+            await _controller.EnsureServiceRunningAsync(s => SafeLaunch.RunElevatedAsync(s), Environment.SystemDirectory);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The window opens either way and says what the service is doing.
+            TrayLog.Default.Write("The service could not be started on open", ex);
         }
     }
 
