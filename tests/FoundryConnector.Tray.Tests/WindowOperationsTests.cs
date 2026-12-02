@@ -59,7 +59,11 @@ public sealed class WindowOperationsTests
         public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) =>
             Task.FromResult(new PairOutcome(true, null, null));
 
-        public Task UnpairAsync(CancellationToken cancellationToken) => Record("unpair");
+        public async Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken)
+        {
+            await Record("unpair");
+            return new UnpairOutcome(true, "done");
+        }
 
         public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<CheckResult>>([]);

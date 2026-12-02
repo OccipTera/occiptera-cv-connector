@@ -4,6 +4,7 @@ using FoundryConnector.Doctor;
 using FoundryConnector.Http;
 using FoundryConnector.Ipc;
 using FoundryConnector.Platform;
+using FoundryConnector.Security;
 using FoundryConnector.Workloop;
 
 namespace FoundryConnector.Cli.Host;
@@ -74,7 +75,8 @@ public sealed class ControlAdapter(
         var paired = credential is not null && !credential.Value.IsEmpty;
 
         // The loop's snapshot says NotPaired until its first tick; a paired machine that has not ticked yet is simply idle.
-        var state = snapshot.State == LoopState.NotPaired && paired ? LoopState.Idle : snapshot.State;
+        // Without a credential the machine is not paired, whatever the loop last said (it may not have noticed an unpairing yet).
+        var state = !paired ? LoopState.NotPaired : snapshot.State == LoopState.NotPaired ? LoopState.Idle : snapshot.State;
 
         StatusDto Build(int names, int words) => new StatusDto(
             State: state switch
@@ -105,7 +107,7 @@ public sealed class ControlAdapter(
                 ? new CurrentRunStatus(Cut(first.JobName, names) ?? Cut(first.Kind, words) ?? string.Empty, Cut(first.Kind, words) ?? string.Empty, Percent(first.Percent) ?? 0)
                 : null,
             Preparing: downloads?.GetActivePreparing(),
-            Attention: Cut(snapshot.LastError, names * 2),
+            Attention: paired ? Cut(snapshot.LastError, names * 2) : null,
             ConnectorVersion: version,
             WebUrl: config.WebUrl,
             Runs: runs.Select(r => new RunStatus(
@@ -295,17 +297,50 @@ public sealed class ControlAdapter(
             parts.Add($"{e.GetType().Name}: {e.Message}");
         }
 
-        return string.Join(" <- ", parts);
+        return LogSanitizer.Redact(string.Join(" <- ", parts));
     }
 
-    public async Task UnpairAsync(CancellationToken cancellationToken)
+    /// <summary>How long the server is given to answer the unpairing before the machine is unlinked here anyway.</summary>
+    public TimeSpan UnpairServerTimeout { get; init; } = TimeSpan.FromSeconds(8);
+
+    public const string Unpaired = "The machine is unpaired; its credential is gone.";
+
+    public const string UnpairedServerNotTold =
+        "This computer is unlinked here, but the server could not be reached. Remove it in the web app (Linked Resources, Remove) so it no longer shows there.";
+
+    public async Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken)
     {
-        // The API has no revocation route yet: the credential is deleted here, and the server's own revocation (the loop's
-        // handling of a 401) deletes it on the next heartbeat as well.
+        // The server is told first, while the credential still exists: only the credential can say which machine to forget. A server that
+        // cannot be reached never blocks the unlinking here; the person is told to remove the entry in the web app instead.
+        var notified = true;
+        var credential = await secrets.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
+        if (credential is not null && !credential.Value.IsEmpty)
+        {
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(UnpairServerTimeout);
+                await api.UnpairAsync(limit.Token).ConfigureAwait(false);
+            }
+            catch (ConnectorApiException ex) when (ex.Revoked)
+            {
+                // The server had already forgotten this machine: nothing is left to tell it.
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+            {
+                notified = false;
+                log?.Warning($"the server could not be told about the unpairing: {Cause(ex)}");
+            }
+        }
+
         await secrets.DeleteCredentialAsync(cancellationToken).ConfigureAwait(false);
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         await configStore.SaveAsync(config with { ApiBaseUrl = string.Empty, MachineName = string.Empty }, cancellationToken)
             .ConfigureAwait(false);
+
+        // The loop read the credential when it started: it is told to end its runs and stop, and the status reads NotPaired from now on.
+        loop.ResetAfterUnpair();
+        return new UnpairOutcome(notified, notified ? Unpaired : UnpairedServerNotTold);
     }
 
     public async Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken)

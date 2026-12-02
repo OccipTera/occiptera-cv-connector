@@ -1,10 +1,12 @@
+using System.Text.Json;
 using FoundryConnector.Ipc;
 
 namespace FoundryConnector.Cli.Commands;
 
 /// <summary>
-/// <c>unpair [--best-effort]</c> (Q35, Q33): removes the stored credential and tells the service to forget the machine. It goes
-/// through the control pipe, so the running loop stops at once; with no service there is nothing to unpair at runtime, and the
+/// <c>unpair [--best-effort]</c> (Q35, Q33): the service tells the server to forget the machine (best effort), removes the stored
+/// credential and stops the running loop. It goes through the control pipe; when the server could not be reached the answer says the
+/// entry in the web app must be removed there. With no service there is nothing to unpair at runtime, and the
 /// command says so. <c>--best-effort</c> (the uninstall's path) says so and exits 0 instead: the uninstall must never fail
 /// because the unpairing could not reach the service.
 /// </summary>
@@ -44,7 +46,19 @@ public sealed class UnpairCommand : Command
             return ExitCodes.Failed;
         }
 
-        context.Write("The machine is unpaired; its credential is gone.");
+        context.Write(OutcomeMessage(pipe.Data) ?? "The machine is unpaired; its credential is gone.");
         return ExitCodes.Ok;
+    }
+
+    /// <summary>The service's own words about what was done (an older service sends none), so a server that could not be told is never reported as a clean unpairing.</summary>
+    private static string? OutcomeMessage(System.Text.Json.JsonElement? data)
+    {
+        if (data is not { ValueKind: System.Text.Json.JsonValueKind.Object } element)
+        {
+            return null;
+        }
+
+        var outcome = element.Deserialize<UnpairOutcome>(PipeJson.Options);
+        return string.IsNullOrWhiteSpace(outcome?.Message) ? null : outcome.Message;
     }
 }

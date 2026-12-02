@@ -85,11 +85,11 @@ public class ControlPipeTests
             return Task.FromResult(new PairOutcome(true, null, "Test User"));
         }
 
-        public Task UnpairAsync(CancellationToken cancellationToken)
+        public Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken)
         {
             Calls.Add("unpair");
             Paired = false;
-            return Task.CompletedTask;
+            return Task.FromResult(new UnpairOutcome(true, "done"));
         }
 
         public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken)
@@ -194,6 +194,20 @@ public class ControlPipeTests
         var answer = Parse(await dispatcher.HandleAsync(Request("shutdown"), CallerKind.Interactive, CancellationToken.None));
         Assert.False(answer.GetProperty("ok").GetBoolean());
         Assert.DoesNotContain("secret-detail", answer.GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_administrator_s_unpair_answers_with_the_outcome_in_words()
+    {
+        var control = new FakeControl(paired: true);
+        var dispatcher = new ControlDispatcher(control);
+
+        var answer = Parse(await dispatcher.HandleAsync(Request("unpair"), CallerKind.Administrator, CancellationToken.None));
+
+        Assert.True(answer.GetProperty("ok").GetBoolean());
+        var data = answer.GetProperty("data");
+        Assert.True(data.GetProperty("serverNotified").GetBoolean());
+        Assert.Equal("done", data.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -319,7 +333,7 @@ public class ControlPipeTests
 
         public Task<PairOutcome> PairAsync(string code, string machineName, string? apiBaseUrl, CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
-        public Task UnpairAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
+        public Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 
         public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("secret-detail");
 

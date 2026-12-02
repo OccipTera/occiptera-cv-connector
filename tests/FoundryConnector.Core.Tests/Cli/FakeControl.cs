@@ -69,10 +69,13 @@ public sealed class FakeControl : IConnectorControl
         return Task.FromResult(new PairOutcome(PairMessage is null, PairMessage, machineName));
     }
 
-    public Task UnpairAsync(CancellationToken cancellationToken)
+    /// <summary>What the next unpair answers; null is a clean unpairing.</summary>
+    public UnpairOutcome? UnpairOutcome { get; set; }
+
+    public Task<UnpairOutcome> UnpairAsync(CancellationToken cancellationToken)
     {
         Calls.Add("unpair");
-        return Task.CompletedTask;
+        return Task.FromResult(UnpairOutcome ?? new UnpairOutcome(true, "The machine is unpaired; its credential is gone."));
     }
 
     public Task<IReadOnlyList<CheckResult>> RunChecksAsync(CancellationToken cancellationToken)

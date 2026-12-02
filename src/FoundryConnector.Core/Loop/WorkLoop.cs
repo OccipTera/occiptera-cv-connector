@@ -96,7 +96,8 @@ public sealed class WorkLoop : IAsyncDisposable
     private LoopState _state = LoopState.NotPaired;
     private string? _lastError;
     private bool _updateRequired;
-    private bool _stopRequested;
+    private volatile bool _stopRequested;
+    private volatile bool _unpaired;
     private volatile bool _exiting;
     private bool _disposed;
     private volatile IReadOnlyDictionary<string, RunInfo> _runInfo = new Dictionary<string, RunInfo>();
@@ -174,6 +175,18 @@ public sealed class WorkLoop : IAsyncDisposable
     /// </summary>
     public void BeginExit() => _exiting = true;
 
+    /// <summary>
+    /// The machine was unpaired: every run held is stopped, the loop ends at its next check (after the poll in progress) through the normal shutdown path,
+    /// and the state is <see cref="LoopState.NotPaired"/> with no error. The loop can be started again once a new credential exists.
+    /// </summary>
+    public void ResetAfterUnpair()
+    {
+        _unpaired = true;
+        StopCurrentRun();
+        _state = LoopState.NotPaired;
+        _lastError = null;
+    }
+
     /// <summary>The tray's "Stop the current run": every run held is asked to cancel and ends as <c>user_stopped</c>.</summary>
     public void StopCurrentRun()
     {
@@ -223,6 +236,9 @@ public sealed class WorkLoop : IAsyncDisposable
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        // A run after an unpair or a revocation starts clean: the shutdown of the one before set these for good.
+        _unpaired = false;
+        _stopRequested = false;
         _config = await _configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         _platform = Platform;
         _freeRamMb = FreeRamMb;
@@ -250,7 +266,7 @@ public sealed class WorkLoop : IAsyncDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_stopRequested)
+            if (_stopRequested || _unpaired)
             {
                 break;
             }
@@ -284,7 +300,7 @@ public sealed class WorkLoop : IAsyncDisposable
                 await SafeDelayAsync(TimeSpan.FromSeconds(_pollSeconds), cancellationToken).ConfigureAwait(false);
             }
 
-            if (_stopRequested)
+            if (_stopRequested || _unpaired)
             {
                 break;
             }
@@ -294,6 +310,12 @@ public sealed class WorkLoop : IAsyncDisposable
         }
 
         await ShutdownAsync(cancellationToken).ConfigureAwait(false);
+        if (_unpaired)
+        {
+            // The tick that was in progress may have set another state on its way out.
+            _state = LoopState.NotPaired;
+            _lastError = null;
+        }
     }
 
     private async Task TickAsync(CancellationToken cancellationToken)
@@ -846,6 +868,13 @@ public sealed class WorkLoop : IAsyncDisposable
 
     private async Task HandleRevokedAsync(CancellationToken cancellationToken)
     {
+        if (_unpaired)
+        {
+            // The machine was unpaired here: the revocation is the server agreeing, and the credential on disk may already be a new pairing.
+            _log.Info("the server revoked the credential after the machine was unpaired here; nothing more to do");
+            return;
+        }
+
         _state = LoopState.NeedsAttention;
         _lastError = "the credential was revoked by the server; pair the machine again";
         _log.Warning(_lastError);
@@ -867,14 +896,18 @@ public sealed class WorkLoop : IAsyncDisposable
     internal async Task ShutdownAsync(CancellationToken cancellationToken)
     {
         _stopRequested = true;
-        try
+        if (!_unpaired)
         {
-            using var limit = new CancellationTokenSource(SettleLimit);
-            await SendHeartbeatAsync("shutting down", limit.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Warning($"the last heartbeat before shutdown could not be sent: {Describe(ex)}");
+            // After an unpairing there is no credential to send it with, and the server has already forgotten the machine.
+            try
+            {
+                using var limit = new CancellationTokenSource(SettleLimit);
+                await SendHeartbeatAsync("shutting down", limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Warning($"the last heartbeat before shutdown could not be sent: {Describe(ex)}");
+            }
         }
 
         foreach (var run in _runs.Values.ToList())

@@ -55,6 +55,12 @@ public sealed class ConnectorApiClient(ApiAddress address, HttpClient http, ISec
         return (await ReadJsonAsync<Assignment>(response, cancellationToken).ConfigureAwait(false))!;
     }
 
+    public async Task UnpairAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Post, "/unpair", null, auth: true, retry: false, notFoundAsNull: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public Task ReleaseAsync(string attemptId, ReleaseRequest request, CancellationToken cancellationToken)
     {
         return SendForStatusAsync(
