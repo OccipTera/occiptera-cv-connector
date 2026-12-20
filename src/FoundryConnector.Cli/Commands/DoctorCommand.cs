@@ -5,6 +5,7 @@ using FoundryConnector.Doctor;
 using FoundryConnector.Gpu;
 using FoundryConnector.Http;
 using FoundryConnector.Ipc;
+using FoundryConnector.Paths;
 using FoundryConnector.Platform;
 using FoundryConnector.Storage;
 
@@ -84,6 +85,12 @@ public sealed class DoctorCommand : Command
                 {
                     context.Write("        fix: " + check.Fix);
                 }
+            }
+
+            // Not a pass or fail: without it only the external model families run in the cloud instead (#311).
+            if (OperatingSystem.IsWindows())
+            {
+                context.Write(RunnerSandboxProbe.Describe(RunnerSandboxProbe.IsAvailable()));
             }
         }
 

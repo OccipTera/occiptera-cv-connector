@@ -45,6 +45,20 @@ public interface IPaths
     string RoleModels(string role);
 }
 
+/// <summary>
+/// Lets a sandboxed external training runner read what it needs and nothing else (Windows, #311): the unpacked runtime layers and the base weights.
+/// Both calls are idempotent and never throw; they return false when the access could not be set, so the runner finds nothing readable and fails
+/// closed. The code layer, the config, the runs, the caches, the logs and the data root are never offered.
+/// </summary>
+public interface IRunnerAccess
+{
+    /// <summary>Read and execute on an unpacked layer folder (inherited by everything in it).</summary>
+    bool GrantLayer(string folder);
+
+    /// <summary>Read on a model folder's <c>weights</c> folder, created when missing (inherited by everything in it).</summary>
+    bool GrantWeights(string weightsFolder);
+}
+
 /// <summary>Keeps the machine awake while a run is active, and says whether it is on battery.</summary>
 public interface IPowerRequest
 {

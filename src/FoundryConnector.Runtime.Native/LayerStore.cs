@@ -1,4 +1,5 @@
 using FoundryConnector.Bundles;
+using FoundryConnector.Platform;
 
 namespace FoundryConnector.Runtime.Native;
 
@@ -24,9 +25,68 @@ public sealed class LayerStore
     private readonly LayerDownloader _downloader;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
 
-    public LayerStore(LayerDownloader downloader)
+    private readonly IRunnerAccess? _runnerAccess;
+
+    /// <param name="runnerAccess">Windows only: gives the external-runner capability read and execute on each unpacked layer (#311); null elsewhere.</param>
+    public LayerStore(LayerDownloader downloader, IRunnerAccess? runnerAccess = null)
     {
         _downloader = downloader;
+        _runnerAccess = runnerAccess;
+    }
+
+    /// <summary>A real layer folder: not a <c>.tmp</c> folder, not a reparse point (a link could point the entry elsewhere), and its marker names a digest that starts with the folder's name.</summary>
+    private static bool IsGrantable(string folder)
+    {
+        try
+        {
+            var info = new DirectoryInfo(folder);
+            if (info.Name.EndsWith(".tmp", StringComparison.Ordinal) || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return false;
+            }
+
+            var marker = Path.Combine(folder, MarkerName);
+            if (!File.Exists(marker))
+            {
+                return false;
+            }
+
+            var digest = File.ReadAllText(marker).Trim();
+            return digest.Length > FolderNameLength && digest.StartsWith(info.Name, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gives the runner capability its read access on every unpacked layer already here (a layer folder is one with a marker; <c>.tmp</c> folders and
+    /// the code layer's <c>.fcl</c> files are not). Runs at start-up and is idempotent. Returns how many layers could not be set.
+    /// </summary>
+    public int GrantExisting(string layersRoot)
+    {
+        ArgumentNullException.ThrowIfNull(layersRoot);
+        if (_runnerAccess is null || !Directory.Exists(layersRoot))
+        {
+            return 0;
+        }
+
+        var failed = 0;
+        foreach (var folder in Directory.EnumerateDirectories(layersRoot))
+        {
+            if (!IsGrantable(folder))
+            {
+                continue;
+            }
+
+            if (!_runnerAccess.GrantLayer(folder))
+            {
+                failed++;
+            }
+        }
+
+        return failed;
     }
 
     /// <summary>
@@ -83,6 +143,7 @@ public sealed class LayerStore
             var marker = Path.Combine(folderPath, MarkerName);
             if (File.Exists(marker) && string.Equals(File.ReadAllText(marker).Trim(), layer.Sha256, StringComparison.Ordinal))
             {
+                _runnerAccess?.GrantLayer(folderPath); // a layer made before the capability existed (idempotent)
                 return;
             }
 
@@ -100,6 +161,10 @@ public sealed class LayerStore
         {
             await LayerExtractor.ExtractAsync(stream, tmpPath, layer.SizeBytes * 100, cancellationToken).ConfigureAwait(false);
         }
+
+        // The layer is verified and unpacked: the runner capability may read it. This is before the marker, so a layer that counts as present has it;
+        // a layer that failed verification never gets here. A failure to set it leaves the runner nothing to read (it fails closed), not the layer unusable.
+        _runnerAccess?.GrantLayer(tmpPath);
 
         // The marker goes in before the folder is renamed into place, so a folder that exists always has its marker.
         await File.WriteAllTextAsync(Path.Combine(tmpPath, MarkerName), layer.Sha256, cancellationToken).ConfigureAwait(false);
