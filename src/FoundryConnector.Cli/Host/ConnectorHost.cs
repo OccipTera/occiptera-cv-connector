@@ -152,8 +152,15 @@ public sealed class ConnectorHost : IAsyncDisposable
         IReadOnlyList<string> roles = ["tracking", "training"];
         // The API answers the bundle route, but it does not declare IBundleSource (a gap for the lead): a one-line adapter.
         IBundleSource bundles = new ApiBundleSource(api);
-        var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy);
+        // Windows: an external training runner (an AppContainer with one capability) may read the unpacked layers and the base weights, and nothing else (#311).
+        IRunnerAccess? runnerAccess = OperatingSystem.IsWindows() ? new RunnerCapability() : null;
+        var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy, runnerAccess: runnerAccess);
         runtime.CleanUpAfterCrash();
+        var notGranted = runtime.GrantRunnerAccess();
+        if (notGranted > 0)
+        {
+            log.Warning($"the runner sandbox could not be given read access to {notGranted} folder(s); external model families will not start on this machine");
+        }
 
         // The download manager: the window starts, pauses and stops downloads through it, and the loop fetches a job's runtime through it too.
         var downloads = new RuntimeDownloads(runtime, clock, paths.Layers, roles: roles, log: log, readyFile: Path.Combine(paths.Data, "ready-runtimes.json"));

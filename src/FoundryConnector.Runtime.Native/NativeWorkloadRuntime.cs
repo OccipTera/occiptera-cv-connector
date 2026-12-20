@@ -26,6 +26,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private readonly HttpClient _http;
     private readonly ManifestVerifier _verifier;
     private readonly LayerStore _store;
+    private readonly IRunnerAccess? _runnerAccess;
     private readonly IPaths _paths;
     private readonly IProcessSandbox _sandbox;
     private readonly string _platform;
@@ -55,7 +56,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         int maxParallelRanges = LayerDownloader.DefaultMaxParallel,
         IClock? clock = null,
         Func<long>? installedRamMb = null,
-        int rangeBytes = LayerDownloader.RangeBytes)
+        int rangeBytes = LayerDownloader.RangeBytes,
+        IRunnerAccess? runnerAccess = null)
     {
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(http);
@@ -67,7 +69,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         _http = http;
         _verifier = new ManifestVerifier(trustedKeys);
         _clock = clock ?? new RealClock();
-        _store = new LayerStore(new LayerDownloader(http, _clock, maxParallelRanges, rangeBytes));
+        _store = new LayerStore(new LayerDownloader(http, _clock, maxParallelRanges, rangeBytes), runnerAccess);
+        _runnerAccess = runnerAccess;
         _paths = paths;
         _sandbox = sandbox;
         _platform = platform;
@@ -93,6 +96,29 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         }
 
         LayerStore.RemoveLeftovers(_paths.Layers);
+    }
+
+    /// <summary>
+    /// Windows, once at start: the runner capability gets read and execute on every unpacked layer already here and read on each role's <c>weights</c>
+    /// folder (created when missing). Idempotent. Returns how many could not be set (the runner then fails closed); nothing is logged with a path.
+    /// </summary>
+    public int GrantRunnerAccess()
+    {
+        if (_runnerAccess is null)
+        {
+            return 0;
+        }
+
+        var failed = _store.GrantExisting(_paths.Layers);
+        foreach (var role in Roles)
+        {
+            if (!_runnerAccess.GrantWeights(Path.Combine(_paths.RoleModels(role), "weights")))
+            {
+                failed++;
+            }
+        }
+
+        return failed;
     }
 
     public Task EnsureBundleAsync(string role, string version, IProgress<Preparing>? progress, CancellationToken cancellationToken)
@@ -312,6 +338,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
                 RoleLayerFolder: LayerStore.FolderFor(_paths.Layers, roleLayer.Sha256),
                 CacheFolder: _paths.RoleCache(assignment.Runtime.Role),
                 ModelFolder: _paths.RoleModels(assignment.Runtime.Role));
+            _runnerAccess?.GrantWeights(Path.Combine(paths.ModelFolder, "weights")); // the worker fetches the base weights there for the runner to read
             var spec = WorkerLauncher.Build(assignment, manifest, paths, new LaunchEnvironment(_platform, _proxy, null));
             spec = spec with { MemoryLimitMb = MemoryLimitFor(spec.MemoryLimitMb, _installedRamMb()) };
             var process = _sandbox.Start(spec);
