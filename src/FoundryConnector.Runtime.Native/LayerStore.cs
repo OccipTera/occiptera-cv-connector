@@ -34,6 +34,32 @@ public sealed class LayerStore
         _runnerAccess = runnerAccess;
     }
 
+    /// <summary>A real layer folder: not a <c>.tmp</c> folder, not a reparse point (a link could point the entry elsewhere), and its marker names a digest that starts with the folder's name.</summary>
+    private static bool IsGrantable(string folder)
+    {
+        try
+        {
+            var info = new DirectoryInfo(folder);
+            if (info.Name.EndsWith(".tmp", StringComparison.Ordinal) || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return false;
+            }
+
+            var marker = Path.Combine(folder, MarkerName);
+            if (!File.Exists(marker))
+            {
+                return false;
+            }
+
+            var digest = File.ReadAllText(marker).Trim();
+            return digest.Length > FolderNameLength && digest.StartsWith(info.Name, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Gives the runner capability its read access on every unpacked layer already here (a layer folder is one with a marker; <c>.tmp</c> folders and
     /// the code layer's <c>.fcl</c> files are not). Runs at start-up and is idempotent. Returns how many layers could not be set.
@@ -49,7 +75,7 @@ public sealed class LayerStore
         var failed = 0;
         foreach (var folder in Directory.EnumerateDirectories(layersRoot))
         {
-            if (folder.EndsWith(".tmp", StringComparison.Ordinal) || !File.Exists(Path.Combine(folder, MarkerName)))
+            if (!IsGrantable(folder))
             {
                 continue;
             }

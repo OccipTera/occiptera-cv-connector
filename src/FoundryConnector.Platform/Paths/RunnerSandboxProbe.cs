@@ -51,7 +51,7 @@ public static partial class RunnerSandboxProbe
                 DeleteAppContainerProfile(name);
             }
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
+        catch (Exception)
         {
             return false;
         }

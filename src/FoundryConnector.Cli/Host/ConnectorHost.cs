@@ -153,13 +153,34 @@ public sealed class ConnectorHost : IAsyncDisposable
         // The API answers the bundle route, but it does not declare IBundleSource (a gap for the lead): a one-line adapter.
         IBundleSource bundles = new ApiBundleSource(api);
         // Windows: an external training runner (an AppContainer with one capability) may read the unpacked layers and the base weights, and nothing else (#311).
-        IRunnerAccess? runnerAccess = OperatingSystem.IsWindows() ? new RunnerCapability() : null;
+        // Nothing here may stop the connector: without the access the runner fails closed and tracking is unaffected.
+        IRunnerAccess? runnerAccess = null;
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                runnerAccess = new RunnerCapability();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException or ArgumentException)
+            {
+                log.Warning("the runner sandbox is not set up on this machine; external model families will not start");
+            }
+        }
+
         var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy, runnerAccess: runnerAccess);
         runtime.CleanUpAfterCrash();
-        var notGranted = runtime.GrantRunnerAccess();
-        if (notGranted > 0)
+        runtime.RunnerAccessFailed = count => log.Warning($"the runner sandbox could not be given read access to {count} folder(s) for a run");
+        try
         {
-            log.Warning($"the runner sandbox could not be given read access to {notGranted} folder(s); external model families will not start on this machine");
+            var notGranted = runtime.GrantRunnerAccess();
+            if (notGranted > 0)
+            {
+                log.Warning($"the runner sandbox could not be given read access to {notGranted} folder(s); external model families will not start on this machine");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            log.Warning("the runner sandbox access could not be set at start; external model families will not start on this machine");
         }
 
         // The download manager: the window starts, pauses and stops downloads through it, and the loop fetches a job's runtime through it too.

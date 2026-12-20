@@ -84,6 +84,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
     public IReadOnlyCollection<string> Roles { get; }
 
+    /// <summary>Called with a count (never a path) when the runner's read access could not be set as a run starts; the host logs it.</summary>
+    public Action<int>? RunnerAccessFailed { get; set; }
+
     /// <summary>Removes what a crash left behind: run folders under <c>runs/</c> and half-finished layers under <c>layers/</c>.</summary>
     public void CleanUpAfterCrash()
     {
@@ -338,7 +341,12 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
                 RoleLayerFolder: LayerStore.FolderFor(_paths.Layers, roleLayer.Sha256),
                 CacheFolder: _paths.RoleCache(assignment.Runtime.Role),
                 ModelFolder: _paths.RoleModels(assignment.Runtime.Role));
-            _runnerAccess?.GrantWeights(Path.Combine(paths.ModelFolder, "weights")); // the worker fetches the base weights there for the runner to read
+            if (_runnerAccess is not null && !_runnerAccess.GrantWeights(Path.Combine(paths.ModelFolder, "weights")))
+            {
+                RunnerAccessFailed?.Invoke(1);
+            }
+
+            // the worker fetches the base weights there for the runner to read
             var spec = WorkerLauncher.Build(assignment, manifest, paths, new LaunchEnvironment(_platform, _proxy, null));
             spec = spec with { MemoryLimitMb = MemoryLimitFor(spec.MemoryLimitMb, _installedRamMb()) };
             var process = _sandbox.Start(spec);

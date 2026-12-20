@@ -205,4 +205,79 @@ public sealed class RunnerCapabilityTests : IDisposable
             Assert.False(available);
         }
     }
+
+    private sealed class CountingAccess : FoundryConnector.Platform.IRunnerAccess
+    {
+        public List<string> Layers { get; } = [];
+
+        public bool GrantLayer(string folder)
+        {
+            Layers.Add(folder);
+            return true;
+        }
+
+        public bool GrantWeights(string weightsFolder) => true;
+    }
+
+    [Fact]
+    public async Task A_tampered_layer_never_reaches_the_grant()
+    {
+        var (archive, layer) = MakeLayer();
+        var tampered = (byte[])archive.Clone();
+        tampered[^3] ^= 0xFF;
+        using var blob = new RangeHttpHandler { Content = tampered };
+        var stub = new CountingAccess();
+        var store = new LayerStore(new LayerDownloader(new HttpClient(blob), new FakeClock { AutoAdvance = true }, 1, 10_000), stub);
+
+        await Assert.ThrowsAsync<BundleInvalidException>(() => Ensure(store, _layers, layer));
+
+        Assert.Empty(stub.Layers);
+    }
+
+    [Fact]
+    public async Task A_good_layer_is_granted_once_before_it_is_in_place()
+    {
+        var (archive, layer) = MakeLayer();
+        using var blob = new RangeHttpHandler { Content = archive };
+        var stub = new CountingAccess();
+        var store = new LayerStore(new LayerDownloader(new HttpClient(blob), new FakeClock { AutoAdvance = true }, 1, 10_000), stub);
+
+        await Ensure(store, _layers, layer);
+
+        Assert.Equal([LayerStore.FolderFor(_layers, layer.Sha256) + ".tmp"], stub.Layers);
+    }
+
+    [Fact]
+    public void The_start_up_pass_skips_a_marker_that_does_not_match_the_folder_and_a_link()
+    {
+        var stub = new CountingAccess();
+        var store = new LayerStore(new LayerDownloader(new HttpClient(new RangeHttpHandler()), new FakeClock { AutoAdvance = true }, 1, 10_000), stub);
+        var good = Path.Combine(_layers, "aaaaaaaaaaaa");
+        var wrong = Path.Combine(_layers, "bbbbbbbbbbbb"); // its marker names another digest
+        var empty = Path.Combine(_layers, "cccccccccccc"); // an empty marker
+        foreach (var (folder, text) in new[] { (good, new string('a', 64)), (wrong, new string('d', 64)), (empty, string.Empty) })
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, ".layer-sha256"), text);
+        }
+
+        var target = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, ".layer-sha256"), new string('e', 64));
+        var link = Path.Combine(_layers, "eeeeeeeeeeee");
+        var linked = true;
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            linked = false; // no right to make a link on this machine; the other cases still run
+        }
+
+        Assert.Equal(0, store.GrantExisting(_layers));
+
+        Assert.Equal([good], stub.Layers);
+        Assert.True(!linked || !stub.Layers.Contains(link));
+    }
 }

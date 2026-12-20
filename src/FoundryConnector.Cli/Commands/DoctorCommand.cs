@@ -88,7 +88,10 @@ public sealed class DoctorCommand : Command
             }
 
             // Not a pass or fail: without it only the external model families run in the cloud instead (#311).
-            context.Write(RunnerSandboxProbe.Describe(RunnerSandboxProbe.IsAvailable()));
+            if (OperatingSystem.IsWindows())
+            {
+                context.Write(RunnerSandboxProbe.Describe(RunnerSandboxProbe.IsAvailable()));
+            }
         }
 
         return DoctorRunner.ExitCode(checks);
