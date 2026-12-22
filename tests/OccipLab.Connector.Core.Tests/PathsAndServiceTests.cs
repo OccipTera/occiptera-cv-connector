@@ -149,7 +149,7 @@ public sealed class PathsAndServiceTests
         {
             var paths = new ConnectorPaths(Path.Combine(root, "data"), Path.Combine(root, "data", "config"), Path.Combine(root, "data", "logs"));
             using var me = WindowsIdentity.GetCurrent();
-            DataFolderSecurity.Apply(paths, me.User!);
+            DataFolderSecurity.Apply(paths, me.User!, me.User!, [me.User!]); // not elevated here, so the owner is the current user
 
             var data = new DirectoryInfo(paths.Data).GetAccessControl();
             Assert.True(data.AreAccessRulesProtected);

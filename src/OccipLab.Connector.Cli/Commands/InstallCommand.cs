@@ -1,4 +1,5 @@
 using OccipLab.Connector.Paths;
+using OccipLab.Connector.Platform;
 using OccipLab.Connector.Service;
 
 namespace OccipLab.Connector.Cli.Commands;
@@ -8,8 +9,18 @@ namespace OccipLab.Connector.Cli.Commands;
 /// running executable and starts it. It needs administrator rights; without them it says how to run it elevated and exits 4.
 /// Linux: systemd is not supported yet.
 /// </summary>
-public sealed class InstallCommand : Command
+public sealed class InstallCommand(Func<IPaths>? paths = null, Func<IServiceInstaller>? installer = null, Action<IPaths>? prepare = null) : Command
 {
+    private readonly Func<IPaths> _paths = paths ?? (() => ConnectorPaths.ForThisMachine());
+    private readonly Func<IServiceInstaller> _installer = installer ?? (() => new ScServiceInstaller());
+    private readonly Action<IPaths> _prepare = prepare ?? (p =>
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            DataFolderSecurity.Apply(p, DataFolderSecurity.ServiceSid(ScCommands.ServiceName));
+        }
+    });
+
     public override string Name => "install";
 
     public override string Usage => "foundry-connector install";
@@ -23,10 +34,19 @@ public sealed class InstallCommand : Command
         }
 
         // The folders and their access lists come first, so the service finds them ready whatever it does.
-        var paths = ConnectorPaths.ForThisMachine();
-        DataFolderSecurity.Apply(paths, DataFolderSecurity.ServiceSid(ScCommands.ServiceName));
+        // A folder that is not safe to use (a link, or owned by someone else) stops the install before the service is registered.
+        var paths = _paths();
+        try
+        {
+            _prepare(paths);
+        }
+        catch (DataFolderRefusedException ex)
+        {
+            context.Error(ex.Message);
+            return ExitCodes.Failed;
+        }
 
-        var installer = new ScServiceInstaller();
+        var installer = _installer();
         try
         {
             await installer.InstallAsync(Environment.ProcessPath ?? throw new InvalidOperationException("the executable's path is not known"), cancellationToken)
