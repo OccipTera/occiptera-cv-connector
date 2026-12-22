@@ -9,7 +9,7 @@ using OccipLab.Connector.Tray.Windows;
 namespace OccipLab.Connector.Tray.Tests;
 
 /// <summary>
-/// Bug 63: the main window sat blank (a faint skeleton) until the service answered. Until the first answer it shows the Foundry loader, named "Loading",
+/// Bug 63: the main window sat blank (a faint skeleton) until the service answered. Until the first answer it shows the OccipLab loader, named "Loading",
 /// centred in the content area; the first answer, status or service-down, takes it away. The status call is held by <see cref="FakePipeClient.HoldStatus"/>.
 /// </summary>
 public sealed class MainWindowLoaderTests
