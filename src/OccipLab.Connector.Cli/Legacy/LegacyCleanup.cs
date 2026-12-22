@@ -23,6 +23,7 @@ public sealed class LegacyCleanup(
     Func<Uri, ISecretStore, IConnectorApi> apiFactory,
     ISecretProtector protector,
     Func<string, bool> trustedOwner,
+    Func<string, string?> treeRefusal,
     Func<bool> isAdministrator,
     Action<string> log)
 {
@@ -59,16 +60,23 @@ public sealed class LegacyCleanup(
 
         if ((attributes & FileAttributes.ReparsePoint) != 0)
         {
-            var linkLeft = DataFolderCleaner.RemoveAll(root); // only the link: what it points at is not ours
-            log(linkLeft == 0
+            var linkGone = DataFolderCleaner.RemoveLinkOnly(root); // only the link, never walked: what it points at is not ours, and a real folder swapped in is refused
+            log(linkGone
                 ? "The earlier install's data folder was a link; the link was removed and its target was not touched."
                 : "The earlier install's data folder is a link that could not be removed.");
-            return linkLeft == 0 ? ExitCodes.Ok : ExitCodes.Failed;
+            return linkGone ? ExitCodes.Ok : ExitCodes.Failed;
         }
 
         if (!trustedOwner(root))
         {
             log("The earlier install's data folder was not removed: its owner is not SYSTEM, Administrators or the old service, so nothing in it was read or sent. "
+                + "Find out who created it, then remove it as an administrator.");
+            return ExitCodes.Failed;
+        }
+
+        if (treeRefusal(root) is { } refusal)
+        {
+            log($"The earlier install's data folder {root} was not removed: {refusal}. Nothing in it was read, sent or deleted. "
                 + "Find out who created it, then remove it as an administrator.");
             return ExitCodes.Failed;
         }
@@ -134,6 +142,11 @@ public sealed class LegacyCleanup(
             // Opened once and held exclusively: what was checked is what is read, and nothing can swap it in between.
             await using (var stream = new FileStream(credentialPath, FileMode.Open, FileAccess.Read, FileShare.None, 4096, useAsync: true))
             {
+                if (!HandleIsAt(stream, credentialPath))
+                {
+                    return skipped + "there is no plain credential file.";
+                }
+
                 if (stream.Length is <= 0 or > MaxCredentialBytes)
                 {
                     return skipped + "there is no plain credential file.";
@@ -254,6 +267,22 @@ public sealed class LegacyCleanup(
     }
 
     /// <summary>True when the folder is a link, is not a folder, or cannot be inspected; a folder that is not there is not unsafe (there is nothing in it to read).</summary>
+    // The opened handle must be the very file asked for: if a link was swapped in after the check, the final path of the handle is somewhere else.
+    private static bool HandleIsAt(FileStream stream, string expected)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        // Compared by its last three segments (data folder, config, file): a short 8.3 spelling of a parent folder must not fail the check.
+        var actual = FinalPath.Of(stream.SafeFileHandle);
+        return actual is not null && LastSegments(actual).SequenceEqual(LastSegments(Path.GetFullPath(expected)), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string[] LastSegments(string path) =>
+        path.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).TakeLast(3).ToArray();
+
     private static bool IsUnsafe(string path)
     {
         try

@@ -82,6 +82,26 @@ public static class DataFolderCleaner
         return RemoveTree(new DirectoryInfo(root));
     }
 
+    /// <summary>Removes the entry only when it is a link (read again just now): the link goes, what it points at is never touched and nothing is walked.
+    /// A real folder or file, for example one swapped in for the link a moment ago, is refused and left. False when the link is still there or was refused.</summary>
+    public static bool RemoveLinkOnly(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            return (attributes & FileAttributes.ReparsePoint) != 0 && TryRemoveLink(path, attributes);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Removes one entry without following it: a link is removed as a link, a file is deleted, a folder only when it is empty. False when it is still there.</summary>
     public static bool RemoveEntry(string path)
     {

@@ -44,6 +44,7 @@ public sealed class CleanupLegacyCommand : Command
             CreateApi,
             new LegacyDpapiProtector(),
             path => DataFolderSecurity.IsRootOwnerTrusted(path, serviceSid),
+            path => DataFolderSecurity.InspectTreeForRemoval(path, serviceSid),
             IsAdministrator,
             context.Write);
         return cleanup.RunAsync(cancellationToken);

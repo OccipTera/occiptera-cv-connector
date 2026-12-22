@@ -70,8 +70,8 @@ public sealed class LegacyCleanupTests : IDisposable
         Assert.True(process.ExitCode == 0, "the junction could not be made");
     }
 
-    private LegacyCleanup Cleanup(FakeApi api, bool admin = true, bool trusted = true, string apiUrl = "https://api.occiplab-test.net") =>
-        new(Root, apiUrl, (uri, store) => { api.Address = uri; api.Store = store; return api; }, new ClearSecretProtector(), _ => trusted, () => admin, _log.Add);
+    private LegacyCleanup Cleanup(FakeApi api, bool admin = true, bool trusted = true, string? refusal = null, string apiUrl = "https://api.occiplab-test.net") =>
+        new(Root, apiUrl, (uri, store) => { api.Address = uri; api.Store = store; return api; }, new ClearSecretProtector(), _ => trusted, _ => refusal, () => admin, _log.Add);
 
     private string Log => string.Join('\n', _log);
 
@@ -436,6 +436,124 @@ public sealed class LegacyCleanupTests : IDisposable
         Junction(Root, _canary);
 
         Assert.False(DataFolderSecurity.IsTrustedOwner(Root, WindowsIdentity.GetCurrent().User!));
+    }
+
+    [Fact]
+    public async Task A_tree_the_inspection_refuses_is_left_whole_and_fails_without_a_call()
+    {
+        Plant();
+        var api = new FakeApi();
+
+        var code = await Cleanup(api, refusal: "it contains a folder owned by an untrusted account").RunAsync(CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Equal(0, api.Calls);
+        Assert.True(File.Exists(Path.Combine(Root, "config", "credential.bin")));
+        Assert.True(File.Exists(Path.Combine(Root, "logs", "connector.log")));
+        Assert.Contains("untrusted", Log);
+        Assert.Contains(Root, Log);
+        Assert.NotNull(LegacyLeftover.Describe(_programData));
+        AssertNoSecret();
+    }
+
+    [Fact]
+    public void Link_only_removal_refuses_a_real_folder_swapped_in_for_the_link_and_walks_nothing()
+    {
+        Plant();
+
+        Assert.False(DataFolderCleaner.RemoveLinkOnly(Root));
+        Assert.True(File.Exists(Path.Combine(Root, "layers", "l1", "x.bin")));
+        Assert.True(DataFolderCleaner.RemoveLinkOnly(Path.Combine(_programData, "missing")));
+    }
+
+    [Fact]
+    public void Link_only_removal_takes_a_junction_and_leaves_its_target()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Junction(Root, _canary);
+
+        Assert.True(DataFolderCleaner.RemoveLinkOnly(Root));
+        Assert.False(Directory.Exists(Root));
+        Assert.True(File.Exists(Path.Combine(_canary, "keep.txt")));
+    }
+
+    [Fact]
+    public async Task A_root_that_is_a_link_goes_alone_through_the_link_only_path()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Junction(Root, _canary);
+
+        var code = await Cleanup(new FakeApi()).RunAsync(CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.False(Directory.Exists(Root));
+        Assert.True(File.Exists(Path.Combine(_canary, "keep.txt")));
+    }
+
+    [Fact]
+    public void A_nested_folder_owned_by_an_untrusted_account_inside_a_trusted_root_is_refused()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Plant();
+        var stranger = new SecurityIdentifier("S-1-5-80-1-2-3-4-5");
+
+        // The folders and files here are owned by whoever runs the test; trusting only a stranger makes every one of them untrusted.
+        var reason = DataFolderSecurity.InspectTreeForRemoval(Root, [stranger]);
+
+        Assert.NotNull(reason);
+        Assert.Contains("owned", reason);
+    }
+
+    [Fact]
+    public void A_nested_folder_that_users_may_write_to_is_refused_even_when_its_owner_is_trusted()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Plant();
+        var me = WindowsIdentity.GetCurrent().User!;
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var nested = new DirectoryInfo(Path.Combine(Root, "layers", "l1"));
+        var security = nested.GetAccessControl();
+        security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(users, System.Security.AccessControl.FileSystemRights.Modify,
+            System.Security.AccessControl.InheritanceFlags.None, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+        nested.SetAccessControl(security);
+        var trusted = new HashSet<SecurityIdentifier> { me, new(WellKnownSidType.BuiltinAdministratorsSid, null), new(WellKnownSidType.LocalSystemSid, null) };
+
+        var reason = DataFolderSecurity.InspectTreeForRemoval(Root, trusted);
+
+        Assert.NotNull(reason);
+        Assert.Contains("write", reason);
+    }
+
+    [Fact]
+    public void A_junction_inside_a_trusted_tree_is_not_entered_by_the_inspection()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Plant();
+        Junction(Path.Combine(Root, "layers", "jump"), _canary);
+        var me = WindowsIdentity.GetCurrent().User!;
+        var trusted = new HashSet<SecurityIdentifier> { me, new(WellKnownSidType.BuiltinAdministratorsSid, null), new(WellKnownSidType.LocalSystemSid, null) };
+
+        Assert.Null(DataFolderSecurity.InspectTreeForRemoval(Root, trusted));
     }
 
     private void AssertNoSecret() => Assert.DoesNotContain(Credential, Log, StringComparison.Ordinal);

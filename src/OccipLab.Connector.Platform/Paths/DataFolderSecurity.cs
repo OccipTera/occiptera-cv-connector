@@ -48,6 +48,80 @@ public static class DataFolderSecurity
         return Inspect(path, trusted, trusted, recursive: false) is null;
     }
 
+    /// <summary>Null when the whole tree at <paramref name="path"/> may be deleted by a privileged caller, otherwise the reason it may not (no secrets in it).
+    /// Walks without following any link and refuses when an entry is owned by an account that is not SYSTEM, Administrators or <paramref name="serviceSid"/>,
+    /// or when any folder (the root included) lets such an account create, write, delete or change permissions: that account could swap a folder for a link
+    /// between this walk and the delete. A link inside is not entered and is not an objection, because the delete removes it as a link.</summary>
+    public static string? InspectTreeForRemoval(string path, SecurityIdentifier serviceSid)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        return InspectTreeForRemoval(path, TrustedOwners(serviceSid, []));
+    }
+
+    internal static string? InspectTreeForRemoval(string path, HashSet<SecurityIdentifier> trusted)
+    {
+        try
+        {
+            var root = new DirectoryInfo(path);
+            if ((root.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return "it is a link (reparse point)";
+            }
+
+            return InspectRemovable(root, trusted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            return "it cannot be inspected";
+        }
+    }
+
+    private const FileSystemRights WriteLikeRights = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete
+        | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+    private static string? InspectRemovable(DirectoryInfo folder, HashSet<SecurityIdentifier> trusted)
+    {
+        if (OwnerOf(folder) is not { } owner || !trusted.Contains(owner))
+        {
+            return "it contains a folder owned by an account that is not SYSTEM, Administrators or the connector service";
+        }
+
+        foreach (FileSystemAccessRule rule in folder.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier)))
+        {
+            if (rule.AccessControlType == AccessControlType.Allow
+                && (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0
+                && (rule.FileSystemRights & WriteLikeRights) != 0
+                && (rule.IdentityReference is not SecurityIdentifier sid || !trusted.Contains(sid)))
+            {
+                return "it contains a folder that an account other than SYSTEM, Administrators or the connector service may write to";
+            }
+        }
+
+        var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false, IgnoreInaccessible = false };
+        foreach (var entry in folder.EnumerateFileSystemInfos("*", options))
+        {
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                continue; // removed as a link, never entered
+            }
+
+            if (entry is DirectoryInfo directory)
+            {
+                if (InspectRemovable(directory, trusted) is { } reason)
+                {
+                    return reason;
+                }
+            }
+            else if (OwnerOf(entry) is not { } fileOwner || !trusted.Contains(fileOwner))
+            {
+                return "it contains a file owned by an account that is not SYSTEM, Administrators or the connector service";
+            }
+        }
+
+        return null;
+    }
+
     internal static bool IsTrustedOwner(string path, SecurityIdentifier serviceSid, IReadOnlyCollection<SecurityIdentifier> extraTrusted)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
