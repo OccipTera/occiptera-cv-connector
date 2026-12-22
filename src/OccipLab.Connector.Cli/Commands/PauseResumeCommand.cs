@@ -10,7 +10,7 @@ public sealed class PauseCommand : Command
 {
     public override string Name => "pause";
 
-    public override string Usage => "foundry-connector pause";
+    public override string Usage => "occiplab-connector pause";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {
@@ -37,7 +37,7 @@ public sealed class ResumeCommand : Command
 {
     public override string Name => "resume";
 
-    public override string Usage => "foundry-connector resume";
+    public override string Usage => "occiplab-connector resume";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {
@@ -67,7 +67,7 @@ public sealed class StopCommand : Command
 {
     public override string Name => "stop";
 
-    public override string Usage => "foundry-connector stop";
+    public override string Usage => "occiplab-connector stop";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

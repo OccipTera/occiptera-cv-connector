@@ -23,7 +23,7 @@ public sealed class InstallCommand(Func<IPaths>? paths = null, Func<IServiceInst
 
     public override string Name => "install";
 
-    public override string Usage => "foundry-connector install";
+    public override string Usage => "occiplab-connector install";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {
@@ -80,7 +80,7 @@ public sealed class UninstallCommand : Command
 {
     public override string Name => "uninstall";
 
-    public override string Usage => "foundry-connector uninstall [--remove-data]";
+    public override string Usage => "occiplab-connector uninstall [--remove-data]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

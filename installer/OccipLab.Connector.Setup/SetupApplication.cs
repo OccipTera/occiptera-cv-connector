@@ -23,7 +23,7 @@ internal static partial class NativeWindows
 /// </summary>
 internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
 {
-    private const string MsiPackageId = "FoundryConnectorMsi";
+    private const string MsiPackageId = "OccipLabConnectorMsi";
     private const string InstallFolderVariable = "InstallFolder";
     private const string LogVariable = "WixBundleLog";
 
@@ -326,7 +326,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return @"C:\Program Files\Foundry Connector";
+            return @"C:\Program Files\OccipLab Connector";
         }
     }
 

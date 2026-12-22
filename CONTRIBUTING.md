@@ -16,9 +16,9 @@ Tests need no GPU and no network: the API, the process runner, the GPU probe, th
   type for anything that must never be printed or logged (`Security/`), and the work loop, configuration and bundle verification as they arrive.
 - `src/OccipLab.Connector.Platform`: the Windows and Linux implementations of those interfaces (secret store, process sandbox, GPU probe, paths, power).
 - `src/OccipLab.Connector.Runtime.Native`: downloads, verifies and unpacks a runtime bundle and starts the worker from it.
-- `src/OccipLab.Connector.Cli`: the `foundry-connector` executable (commands and the service host).
+- `src/OccipLab.Connector.Cli`: the `occiplab-connector` executable (commands and the service host).
 - `src/OccipLab.Connector.Tray`: the WPF tray (a themed flyout, the pairing and checks windows, the main window); view models hold the logic and the windows are thin.
-- `installer/`: the WiX MSI, the setup.exe's bootstrapper application and its Burn bundle; `build/publish.ps1` publishes the executables and builds the MSI and `FoundryConnectorSetup-<version>.exe` (`build/build-bundle.ps1`; `build/sign.ps1` signs, only when a certificate is given). `.github/workflows/installer.yml` tests install, upgrade and uninstall of both on a release tag or by hand (`build/check-setup.ps1`).
+- `installer/`: the WiX MSI, the setup.exe's bootstrapper application and its Burn bundle; `build/publish.ps1` publishes the executables and builds the MSI and `OccipLabConnectorSetup-<version>.exe` (`build/build-bundle.ps1`; `build/sign.ps1` signs, only when a certificate is given). `.github/workflows/installer.yml` tests install, upgrade and uninstall of both on a release tag or by hand (`build/check-setup.ps1`).
 - `tests/`: xUnit projects.
 
 ## Rules that matter

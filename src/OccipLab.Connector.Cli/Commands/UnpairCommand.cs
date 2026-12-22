@@ -14,7 +14,7 @@ public sealed class UnpairCommand : Command
 {
     public override string Name => "unpair";
 
-    public override string Usage => "foundry-connector unpair [--best-effort]";
+    public override string Usage => "occiplab-connector unpair [--best-effort]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

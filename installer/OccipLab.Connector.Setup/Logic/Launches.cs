@@ -19,7 +19,7 @@ internal interface IProcessStarter
 /// <summary>The only three things setup starts, each with a full path and fixed arguments (design 25, section 12.4).</summary>
 internal static class SetupLaunches
 {
-    public const string TrayFileName = "FoundryConnector.Tray.exe";
+    public const string TrayFileName = "OccipLab.Connector.Tray.exe";
     public const string PairArgument = "--pair";
     public const string ServiceName = "OccipLabConnector";
 
@@ -30,7 +30,7 @@ internal static class SetupLaunches
     public static ProcessSpec Tray(string installFolder, bool pair) =>
         new(Path.Combine(installFolder, TrayFileName), pair ? PairArgument : string.Empty);
 
-    /// <summary><c>sc.exe start FoundryConnector</c> from the system folder, with the administrator verb (as the window's "Start it").</summary>
+    /// <summary><c>sc.exe start OccipLabConnector</c> from the system folder, with the administrator verb (as the window's "Start it").</summary>
     public static ProcessSpec StartService(string systemDirectory) =>
         new(Path.Combine(systemDirectory, "sc.exe"), $"start {ServiceName}", Elevate: true);
 

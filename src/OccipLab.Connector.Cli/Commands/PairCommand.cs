@@ -16,7 +16,7 @@ public sealed class PairCommand : Command
 {
     public override string Name => "pair";
 
-    public override string Usage => "foundry-connector pair <code> [--api https://…] [--name \"Desk PC\"] [--dev]";
+    public override string Usage => "occiplab-connector pair <code> [--api https://…] [--name \"Desk PC\"] [--dev]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

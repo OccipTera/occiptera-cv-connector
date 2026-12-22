@@ -6,7 +6,7 @@ namespace OccipLab.Connector.Setup;
 /// <summary>The setup's colours: the tray's light or dark theme, whichever Windows is set to (there is no per-user choice before the first install).</summary>
 internal static class SetupTheme
 {
-    private const string Base = "pack://application:,,,/FoundryConnector.Setup;component/Themes/";
+    private const string Base = "pack://application:,,,/OccipLab.Connector.Setup;component/Themes/";
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Personalize";
 
     /// <summary>Windows' <c>AppsUseLightTheme</c> value: 0 is dark; missing (older Windows) or anything else is light.</summary>

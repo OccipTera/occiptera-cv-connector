@@ -14,7 +14,7 @@ public sealed class FileLogTests : IDisposable
 
     public FileLogTests()
     {
-        _folder = Path.Combine(Path.GetTempPath(), "foundry-connector-tests", Guid.NewGuid().ToString("N"));
+        _folder = Path.Combine(Path.GetTempPath(), "occiplab-connector-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
     }
 

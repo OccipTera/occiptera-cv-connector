@@ -66,11 +66,11 @@ public sealed class ContractNamesTests
     }
 
     [Fact]
-    public void The_shipped_assemblies_keep_the_names_the_installer_and_the_pack_URIs_use()
+    public void The_shipped_assemblies_are_named_like_their_projects_and_the_command()
     {
-        Assert.Equal("foundry-connector", typeof(Defaults).Assembly.GetName().Name);
-        Assert.Equal("FoundryConnector.Core", typeof(OccipLab.Connector.Api.Json).Assembly.GetName().Name);
-        Assert.Equal("FoundryConnector.Platform", typeof(ScCommands).Assembly.GetName().Name);
+        Assert.Equal("occiplab-connector", typeof(Defaults).Assembly.GetName().Name);
+        Assert.Equal("OccipLab.Connector.Core", typeof(OccipLab.Connector.Api.Json).Assembly.GetName().Name);
+        Assert.Equal("OccipLab.Connector.Platform", typeof(ScCommands).Assembly.GetName().Name);
     }
 
     [Fact]

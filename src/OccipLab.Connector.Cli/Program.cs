@@ -10,7 +10,7 @@ namespace OccipLab.Connector.Cli;
 /// </summary>
 internal static class Program
 {
-    private const string ProgramName = "foundry-connector";
+    private const string ProgramName = "occiplab-connector";
 
     private static async Task<int> Main(string[] args)
     {

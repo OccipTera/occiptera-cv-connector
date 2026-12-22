@@ -117,7 +117,7 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
         ElevatedOutcome.Done => null,
         ElevatedOutcome.Cancelled => $"{doing} was cancelled. Nothing changed.",
         ElevatedOutcome.ProgramMissing => $"{doing} could not start: the connector's program was not found next to this window.",
-        _ => $"{doing} did not finish (code {result.ExitCode}). See the connector's log, or run `foundry-connector doctor`.",
+        _ => $"{doing} did not finish (code {result.ExitCode}). See the connector's log, or run `occiplab-connector doctor`.",
     };
 
     /// <summary>

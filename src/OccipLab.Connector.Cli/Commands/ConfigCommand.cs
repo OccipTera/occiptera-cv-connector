@@ -13,7 +13,7 @@ public sealed class ConfigCommand : Command
 {
     public override string Name => "config";
 
-    public override string Usage => "foundry-connector config set <key> <value> | foundry-connector config get <key>";
+    public override string Usage => "occiplab-connector config set <key> <value> | occiplab-connector config get <key>";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

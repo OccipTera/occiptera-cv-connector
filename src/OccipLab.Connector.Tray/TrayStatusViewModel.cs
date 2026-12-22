@@ -88,7 +88,7 @@ public sealed class TrayStatusViewModel
     /// <summary>The view while the service's pipe is not there: the tray says so in words and offers only to quit.</summary>
     public static TrayStatusViewModel ServiceNotRunning() => new(new View(
         "Service not running",
-        "The connector service is not running. Start it with `foundry-connector run`, or install it with `foundry-connector install`.",
+        "The connector service is not running. Start it with `occiplab-connector run`, or install it with `occiplab-connector install`.",
         null,
         TrayIcon.ServiceNotRunning,
         new TrayMenu(false, false, false, false, false, false, false, true, CanOpenWindow: true, DownloadsLabel: null),

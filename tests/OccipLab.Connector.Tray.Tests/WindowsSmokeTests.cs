@@ -148,7 +148,7 @@ public sealed class WindowsSmokeTests
         Pump(window.RunDetachAsync());
         Assert.Equal("Detaching was cancelled. Nothing changed.", window.Problem);
         Assert.Equal("unpair", starts[^1].Arguments);
-        Assert.EndsWith("foundry-connector.exe", starts[^1].FileName, StringComparison.Ordinal);
+        Assert.EndsWith("occiplab-connector.exe", starts[^1].FileName, StringComparison.Ordinal);
 
         next = new ElevatedResult(ElevatedOutcome.Failed, 5);
         Pump(window.RunDetachAsync());

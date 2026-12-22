@@ -1,6 +1,6 @@
 name: Release
 
-# On a version tag: builds the Windows setup.exe (FoundryConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
+# On a version tag: builds the Windows setup.exe (OccipLabConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
@@ -87,13 +87,13 @@ jobs:
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
           "OCCIPLAB_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
           $env:OCCIPLAB_SIGN_PFX = $pfx
-          ./build/sign.ps1 -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+          ./build/sign.ps1 -Path "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi"
 
       - name: Build the setup.exe (signed here when there is a certificate)
         shell: pwsh
         env:
           OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
-        run: ./build/build-bundle.ps1 -Version "${{ steps.version.outputs.version }}" -MsiPath "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+        run: ./build/build-bundle.ps1 -Version "${{ steps.version.outputs.version }}" -MsiPath "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi"
 
       - name: Delete the certificate from the runner
         if: always()
@@ -108,29 +108,29 @@ jobs:
             Write-Host "::notice::UNSIGNED: no certificate, so there is no signature to check."
             exit 0
           }
-          ./build/sign.ps1 -VerifyOnly -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi", "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe"
+          ./build/sign.ps1 -VerifyOnly -Path "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi", "build/OccipLabConnectorSetup-${{ steps.version.outputs.version }}.exe"
 
       - name: The files of the release, with their checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe" "out/FoundryConnectorSetup.exe"
-          Copy-Item "build/FoundryConnector-${{ steps.version.outputs.version }}.msi" "out/FoundryConnector.msi"
-          Copy-Item "build/win-x64/foundry-connector.exe" "out/foundry-connector.exe"
-          Copy-Item "build/win-x64/FoundryConnector.Tray.exe" "out/FoundryConnector.Tray.exe"
+          Copy-Item "build/OccipLabConnectorSetup-${{ steps.version.outputs.version }}.exe" "out/OccipLabConnectorSetup.exe"
+          Copy-Item "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi" "out/OccipLabConnector.msi"
+          Copy-Item "build/win-x64/occiplab-connector.exe" "out/occiplab-connector.exe"
+          Copy-Item "build/win-x64/OccipLab.Connector.Tray.exe" "out/OccipLab.Connector.Tray.exe"
           Get-ChildItem out -File | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           } | Set-Content -Encoding ascii out/SHA256SUMS
           Get-Content out/SHA256SUMS
-          if (-not (Select-String -Path out/SHA256SUMS -Pattern "  FoundryConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list FoundryConnectorSetup.exe" }
+          if (-not (Select-String -Path out/SHA256SUMS -Pattern "  OccipLabConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list OccipLabConnectorSetup.exe" }
 
       - name: Create the draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download FoundryConnectorSetup.exe to install it. FoundryConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i FoundryConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
-          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (FoundryConnectorSetup.exe and FoundryConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
+          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download OccipLabConnectorSetup.exe to install it. OccipLabConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i OccipLabConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
+          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (OccipLabConnectorSetup.exe and OccipLabConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
           $files = @(Get-ChildItem out -File | ForEach-Object FullName)
           $ghArgs = @($env:TAG_NAME) + $files + @(
             "--repo", "OccipTera/occiptera-cv-connector-releases",

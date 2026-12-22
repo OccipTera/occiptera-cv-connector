@@ -29,7 +29,7 @@ internal sealed class FinishChecker(
     int attempts = 8,
     Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
-    public const string RunValueName = "FoundryConnectorTray";
+    public const string RunValueName = "OccipLabConnectorTray";
 
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1);
 

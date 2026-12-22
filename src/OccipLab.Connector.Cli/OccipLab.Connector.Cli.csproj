@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>foundry-connector</AssemblyName>
+    <AssemblyName>occiplab-connector</AssemblyName>
     <RootNamespace>OccipLab.Connector.Cli</RootNamespace>
     <!-- The source-generated P/Invoke stubs (LibraryImport) need it. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -9,7 +9,7 @@
   <PropertyGroup>
     <!-- The API address this build pairs with, set by build/publish.ps1 -ApiUrl (one build per environment). A build without it keeps the
          placeholder, which pairing refuses, so a developer or CI build can never reach a made-up host. -->
-    <ConnectorApiUrl Condition="'$(ConnectorApiUrl)' == ''">https://api.cvfoundry.example</ConnectorApiUrl>
+    <ConnectorApiUrl Condition="'$(ConnectorApiUrl)' == ''">https://api.occiplab.example</ConnectorApiUrl>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

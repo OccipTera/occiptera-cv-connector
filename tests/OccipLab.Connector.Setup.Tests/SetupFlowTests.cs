@@ -53,7 +53,7 @@ internal sealed class FakeStarter : IProcessStarter
 /// <summary>The setup program's decisions: which page each engine event and each button leads to, with the engine, the shell and the checks faked.</summary>
 public sealed class SetupFlowTests
 {
-    private const string Folder = @"C:\Program Files\Foundry Connector";
+    private const string Folder = @"C:\Program Files\OccipLab Connector";
 
     private sealed class Rig
     {
@@ -88,7 +88,7 @@ public sealed class SetupFlowTests
 
         public FakeStatusSource Status { get; }
 
-        public HashSet<string> Existing { get; } = [@"C:\Program Files\Foundry Connector\FoundryConnector.Tray.exe", @"C:\Temp\setup.log"];
+        public HashSet<string> Existing { get; } = [@"C:\Program Files\OccipLab Connector\OccipLab.Connector.Tray.exe", @"C:\Temp\setup.log"];
 
         public SetupFlow Flow { get; }
 
@@ -538,7 +538,7 @@ public sealed class SetupFlowTests
         await rig.Flow.AppliedAsync(0, false, null);
 
         Assert.Equal(SetupPage.Finished, rig.View.Page);
-        Assert.Equal([new ProcessSpec(@"C:\Program Files\Foundry Connector\FoundryConnector.Tray.exe", string.Empty)], rig.Starter.Started);
+        Assert.Equal([new ProcessSpec(@"C:\Program Files\OccipLab Connector\OccipLab.Connector.Tray.exe", string.Empty)], rig.Starter.Started);
         Assert.Equal(3, rig.View.CheckRows.Count);
         Assert.All(rig.View.CheckRows, row => Assert.True(row.Ok));
         Assert.Equal("GeForce RTX 3090 found, driver 581.15", rig.View.CheckRows[2].Text);
@@ -669,7 +669,7 @@ public sealed class SetupFlowTests
 
         rig.Flow.PrimaryClicked();
 
-        Assert.Equal([new ProcessSpec(@"C:\Program Files\Foundry Connector\FoundryConnector.Tray.exe", "--pair")], rig.Starter.Started);
+        Assert.Equal([new ProcessSpec(@"C:\Program Files\OccipLab Connector\OccipLab.Connector.Tray.exe", "--pair")], rig.Starter.Started);
         Assert.Equal(0, rig.Engine.Quit_);
         Assert.True(rig.Flow.IsClosed);
     }

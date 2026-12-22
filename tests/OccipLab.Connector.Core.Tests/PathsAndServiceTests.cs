@@ -50,7 +50,7 @@ public sealed class PathsAndServiceTests
     [Fact]
     public void The_install_commands_register_a_virtual_account_service_with_restarts()
     {
-        var exe = OperatingSystem.IsWindows() ? @"C:\Program Files\Foundry Connector\foundry-connector.exe" : "/opt/fc/foundry-connector";
+        var exe = OperatingSystem.IsWindows() ? @"C:\Program Files\OccipLab Connector\occiplab-connector.exe" : "/opt/fc/occiplab-connector";
         var commands = ScCommands.Install(exe);
 
         var create = commands[0];

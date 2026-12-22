@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Pinned to the name before the rename: pack URIs, the installer and the files on disk use it. -->
-    <AssemblyName>FoundryConnector.Core</AssemblyName>
     <RootNamespace>OccipLab.Connector.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

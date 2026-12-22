@@ -3,10 +3,10 @@
 #   build/publish.ps1 -Version 1.2.3 -ApiUrl https://<the environment's API address>
 #
 # What it does:
-#   1. publishes the CLI (foundry-connector.exe) and the tray (FoundryConnector.Tray.exe) as
+#   1. publishes the CLI (occiplab-connector.exe) and the tray (OccipLab.Connector.Tray.exe) as
 #      self-contained win-x64 single-file executables into build/win-x64/
-#   2. builds the MSI from installer/OccipLab.Connector.Installer into build/FoundryConnector-<version>.msi
-#   3. builds FoundryConnectorSetup.exe (the Burn bundle around that MSI, with the setup window) into build/FoundryConnectorSetup-<version>.exe
+#   2. builds the MSI from installer/OccipLab.Connector.Installer into build/OccipLabConnector-<version>.msi
+#   3. builds OccipLabConnectorSetup.exe (the Burn bundle around that MSI, with the setup window) into build/OccipLabConnectorSetup-<version>.exe
 #      through build/build-bundle.ps1, and prints the sizes of both files; -SkipBundle keeps the MSI-only build
 #
 # The plain zip of the executables is made by the CI job from the same build folder. Signing is a pipeline step and runs only when the
@@ -53,9 +53,9 @@ dotnet publish (Join-Path $repo "src/OccipLab.Connector.Cli") `
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the CLI failed" }
 
 # The check that matters: the address given is the one written into the program (the placeholder constant is always present as a fallback).
-$exeBytes = [IO.File]::ReadAllBytes((Join-Path $winX64 "foundry-connector.exe"))
+$exeBytes = [IO.File]::ReadAllBytes((Join-Path $winX64 "occiplab-connector.exe"))
 $exeText = [Text.Encoding]::GetEncoding(28591).GetString($exeBytes)
-if (-not $exeText.Contains($ApiUrl)) { throw "the built foundry-connector.exe does not carry the API address $ApiUrl" }
+if (-not $exeText.Contains($ApiUrl)) { throw "the built occiplab-connector.exe does not carry the API address $ApiUrl" }
 Write-Host "The program carries the API address $ApiUrl"
 
 Write-Host "Publishing the tray (win-x64, self-contained, single file)..."
@@ -70,8 +70,8 @@ dotnet build (Join-Path $repo "installer/OccipLab.Connector.Installer") `
     -c $Configuration -p:Version=$Version
 if ($LASTEXITCODE -ne 0) { throw "the MSI build failed" }
 
-$msi = Join-Path $build "FoundryConnector-$Version.msi"
-$built = Join-Path (Join-Path $repo "installer/OccipLab.Connector.Installer/bin/$Configuration") "FoundryConnector.Installer.msi"
+$msi = Join-Path $build "OccipLabConnector-$Version.msi"
+$built = Join-Path (Join-Path $repo "installer/OccipLab.Connector.Installer/bin/$Configuration") "OccipLab.Connector.Installer.msi"
 if (-not (Test-Path $built)) { throw "the MSI was not produced at $built" }
 Copy-Item $built $msi -Force
 
@@ -83,4 +83,4 @@ if ($SkipBundle) {
 }
 
 & (Join-Path $PSScriptRoot "build-bundle.ps1") -Version $Version -MsiPath $msi -Configuration $Configuration
-Write-Host "Done: $msi and $(Join-Path $build "FoundryConnectorSetup-$Version.exe")"
+Write-Host "Done: $msi and $(Join-Path $build "OccipLabConnectorSetup-$Version.exe")"

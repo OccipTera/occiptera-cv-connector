@@ -34,7 +34,7 @@ public sealed class FakeStreams : IDisposable
 
     private static string CreateTempFolder()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "foundry-connector-tests", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(Path.GetTempPath(), "occiplab-connector-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         return folder;
     }

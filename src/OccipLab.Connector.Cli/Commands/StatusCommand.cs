@@ -15,7 +15,7 @@ public sealed class StatusCommand : Command
 
     public override string Name => "status";
 
-    public override string Usage => "foundry-connector status [--json]";
+    public override string Usage => "occiplab-connector status [--json]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

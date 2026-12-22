@@ -51,7 +51,7 @@ public sealed class WixMappingTests
 
 public sealed class DetectionTrackerTests
 {
-    private const string Folder = @"C:\Program Files\Foundry Connector";
+    private const string Folder = @"C:\Program Files\OccipLab Connector";
 
     private static readonly SetupMode Interactive = new(SetupDisplay.Full, SetupRequest.Install);
 
@@ -268,7 +268,7 @@ public sealed class InstallFolderRuleTests
     private static readonly string[] Roots = [@"C:\Program Files"];
 
     [Theory]
-    [InlineData(@"C:\Program Files\Foundry Connector", @"C:\Program Files\Foundry Connector")]
+    [InlineData(@"C:\Program Files\OccipLab Connector", @"C:\Program Files\OccipLab Connector")]
     [InlineData(@"  C:\Program Files\Apps\OccipLab\  ", @"C:\Program Files\Apps\OccipLab")]
     [InlineData("C:/Program Files/OccipLab", @"C:\Program Files\OccipLab")]
     [InlineData(@"c:\program files\OccipLab", @"c:\program files\OccipLab")]
@@ -315,8 +315,8 @@ public sealed class LaunchesTests
     [Fact]
     public void The_tray_is_started_from_the_install_folder_with_no_argument_or_with_pair()
     {
-        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\FoundryConnector.Tray.exe", string.Empty), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: false));
-        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\FoundryConnector.Tray.exe", "--pair"), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: true));
+        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\OccipLab.Connector.Tray.exe", string.Empty), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: false));
+        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\OccipLab.Connector.Tray.exe", "--pair"), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: true));
     }
 
     [Fact]

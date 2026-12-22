@@ -124,9 +124,9 @@ public sealed class PairCommandTests : IDisposable
         // The test build is made without -ApiUrl, so it holds the placeholder; one place decides what a placeholder is.
         Assert.True(Defaults.ApiBaseUrlIsPlaceholder);
         Assert.Contains("https://", Defaults.ApiBaseUrl);
-        Assert.True(ApiUrlPolicy.IsPlaceholder("https://api.cvfoundry.example"));
+        Assert.True(ApiUrlPolicy.IsPlaceholder("https://api.occiplab.example"));
         Assert.False(ApiUrlPolicy.IsPlaceholder("https://api.example.com"));
         Assert.False(ApiUrlPolicy.IsPlaceholder("https://cvf-dev-api.bravecliff-377503ae.canadaeast.azurecontainerapps.io"));
-        Assert.False(ApiUrlPolicy.MustNotBeUsed("https://api.cvfoundry.example", dev: true));
+        Assert.False(ApiUrlPolicy.MustNotBeUsed("https://api.occiplab.example", dev: true));
     }
 }

@@ -188,7 +188,7 @@ public sealed class ConnectorPipeClient : IConnectorPipeClient
 public sealed class ServiceNotRunningException : Exception
 {
     public ServiceNotRunningException()
-        : base("The connector service is not running. Start it with `foundry-connector run`, or install it with `foundry-connector install`.")
+        : base("The connector service is not running. Start it with `occiplab-connector run`, or install it with `occiplab-connector install`.")
     {
     }
 }

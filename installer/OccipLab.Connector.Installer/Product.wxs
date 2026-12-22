@@ -4,18 +4,18 @@
 
   The MSI copies the files and does the machine setup through the connector's own commands, so the
   installer and a hand install share one code path. The setup commands are type 18 custom actions
-  (they run the installed foundry-connector.exe):
-    - after InstallFiles (deferred, elevated): foundry-connector.exe install
-      (the data folders with their ACLs, the service under NT SERVICE\FoundryConnector,
+  (they run the installed occiplab-connector.exe):
+    - after InstallFiles (deferred, elevated): occiplab-connector.exe install
+      (the data folders with their ACLs, the service under NT SERVICE\OccipLabConnector,
       delayed auto start, restart on failure)
     - before RemoveFiles on uninstall (deferred, elevated):
-      foundry-connector.exe unpair (best effort), then foundry-connector.exe uninstall
+      occiplab-connector.exe unpair (best effort), then occiplab-connector.exe uninstall
 
   The service is deliberately NOT a WiX ServiceInstall element: the CLI's install command is the
   only place the service is registered, and it is the one that knows the account, the start type
   and the failure actions.
 
-  An upgrade installs in place and keeps %ProgramData%\FoundryConnector (credential, layers,
+  An upgrade installs in place and keeps %ProgramData%\OccipLabConnector (credential, layers,
   caches); an uninstall removes the service and the files but keeps the logs, as the CLI's
   uninstall says.
 -->
@@ -95,7 +95,7 @@
   </Package>
 
   <Fragment>
-    <!-- The setup commands: type 18 custom actions that run the installed foundry-connector.exe.
+    <!-- The setup commands: type 18 custom actions that run the installed occiplab-connector.exe.
          impersonate=no: they run elevated (the service registration and the data folder ACLs need
          it). Return=check for the ones that must succeed; the unpair is best effort, so its
          failure does not stop the uninstall. -->
@@ -131,46 +131,46 @@
                   Execute="deferred" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="APPLICATION_FOLDER" Name="Foundry Connector" />
+      <Directory Id="APPLICATION_FOLDER" Name="OccipLab Connector" />
     </StandardDirectory>
 
     <ComponentGroup Id="ConnectorFiles" Directory="APPLICATION_FOLDER">
       <Component Id="CliExe" Guid="*">
         <File Id="CliExeFile"
-              Name="foundry-connector.exe"
-              Source="$(var.ConnectorBuildDir)\foundry-connector.exe" />
-        <!-- The CLI folder is appended to the machine PATH (and removed again on uninstall), so `foundry-connector` works from any
+              Name="occiplab-connector.exe"
+              Source="$(var.ConnectorBuildDir)\occiplab-connector.exe" />
+        <!-- The CLI folder is appended to the machine PATH (and removed again on uninstall), so `occiplab-connector` works from any
              prompt. An Environment element, never a registry value: writing the Path value directly would replace the whole PATH. -->
         <Environment Id="CliOnPath" Name="PATH" Value="[APPLICATION_FOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
       </Component>
 
       <Component Id="TrayExe" Guid="*">
         <File Id="TrayExeFile"
-              Name="FoundryConnector.Tray.exe"
-              Source="$(var.ConnectorBuildDir)\FoundryConnector.Tray.exe" />
+              Name="OccipLab.Connector.Tray.exe"
+              Source="$(var.ConnectorBuildDir)\OccipLab.Connector.Tray.exe" />
         <!-- The tray starts for every user at logon, from the machine Run key. -->
         <RegistryValue Id="TrayAtLogon"
                        Root="HKLM"
                        Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-                       Name="FoundryConnectorTray"
+                       Name="OccipLabConnectorTray"
                        Type="string"
-                       Value="&quot;[APPLICATION_FOLDER]FoundryConnector.Tray.exe&quot;" />
+                       Value="&quot;[APPLICATION_FOLDER]OccipLab.Connector.Tray.exe&quot;" />
       </Component>
 
       <!-- Per-user Start-menu entry: it runs the tray with the open argument, which opens the main window (or brings it forward). The tray and the CLI
-           share one folder, because the tray's Detach looks for foundry-connector.exe next to itself. The shortcut is per-user data, so the component is per-user
+           share one folder, because the tray's Detach looks for occiplab-connector.exe next to itself. The shortcut is per-user data, so the component is per-user
            (HKCU key path) and only references the per-machine install folder. -->
       <Component Id="StartMenuEntry" Guid="{8C1D2E3F-4A5B-6C7D-8E9F-0A1B2C3D4E5F}" KeyPath="no">
         <Shortcut Id="StartMenuShortcut"
                   Directory="ProgramMenuFolder"
                   Name="OccipLab Connector"
-                  Target="[APPLICATION_FOLDER]FoundryConnector.Tray.exe"
+                  Target="[APPLICATION_FOLDER]OccipLab.Connector.Tray.exe"
                   Arguments="--open"
                   Icon="AppIcon.ico"
                   WorkingDirectory="APPLICATION_FOLDER" />
         <RegistryValue Id="StartMenuEntryKey"
                        Root="HKCU"
-                       Key="Software\OccipTera\FoundryConnector"
+                       Key="Software\OccipTera\OccipLabConnector"
                        Name="StartMenu"
                        Type="string"
                        Value="1"

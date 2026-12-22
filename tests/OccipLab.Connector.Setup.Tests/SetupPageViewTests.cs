@@ -12,7 +12,7 @@ namespace OccipLab.Connector.Setup.Tests;
 /// </summary>
 public sealed class SetupPageViewTests
 {
-    private const string Folder = @"C:\Program Files\Foundry Connector";
+    private const string Folder = @"C:\Program Files\OccipLab Connector";
     private const string Log = @"C:\ProgramData\OccipLabConnector\logs\setup.log";
 
     private static SetupViewModel Start(string? installed, string thisVersion, bool newer = false)
@@ -114,8 +114,8 @@ public sealed class SetupPageViewTests
     {
         WpfHost.Run(() =>
         {
-            Assert.EndsWith("/FoundryConnector.Setup;component/Themes/Light.xaml", SetupTheme.ThemeUri(light: true).OriginalString);
-            Assert.EndsWith("/FoundryConnector.Setup;component/Themes/Dark.xaml", SetupTheme.ThemeUri(light: false).OriginalString);
+            Assert.EndsWith("/OccipLab.Connector.Setup;component/Themes/Light.xaml", SetupTheme.ThemeUri(light: true).OriginalString);
+            Assert.EndsWith("/OccipLab.Connector.Setup;component/Themes/Dark.xaml", SetupTheme.ThemeUri(light: false).OriginalString);
             SetupTheme.Apply(WpfHost.App, light: true);
             Assert.Equal(2, WpfHost.App.Resources.MergedDictionaries.Count);
             Assert.True(WpfHost.App.Resources.Contains("Accent"));

@@ -327,10 +327,10 @@ public sealed class InstalledFolderTests
     private static readonly string[] Roots = [@"C:\Program Files"];
 
     [Theory]
-    [InlineData("\"C:\\Program Files\\My Apps\\OccipLab\\FoundryConnector.Tray.exe\"", @"C:\Program Files\My Apps\OccipLab")]
-    [InlineData("\"C:\\Program Files\\Foundry Connector\\FoundryConnector.Tray.exe\" --open", @"C:\Program Files\Foundry Connector")]
-    [InlineData(@"C:\Program Files\OccipLab\FoundryConnector.Tray.exe", @"C:\Program Files\OccipLab")]
-    [InlineData("\"c:\\program files\\OccipLab\\foundryconnector.tray.exe\"", @"c:\program files\OccipLab")]
+    [InlineData("\"C:\\Program Files\\My Apps\\OccipLab\\OccipLab.Connector.Tray.exe\"", @"C:\Program Files\My Apps\OccipLab")]
+    [InlineData("\"C:\\Program Files\\OccipLab Connector\\OccipLab.Connector.Tray.exe\" --open", @"C:\Program Files\OccipLab Connector")]
+    [InlineData(@"C:\Program Files\OccipLab\OccipLab.Connector.Tray.exe", @"C:\Program Files\OccipLab")]
+    [InlineData("\"c:\\program files\\OccipLab\\occiplab.connector.tray.exe\"", @"c:\program files\OccipLab")]
     public void The_folder_is_the_directory_of_the_trays_run_value(string runValue, string expected)
     {
         Assert.Equal(expected, InstallFolderRule.FromTrayCommand(runValue, Roots));
@@ -340,9 +340,9 @@ public sealed class InstalledFolderTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("\"C:\\Program Files\\OccipLab\\Other.exe\"")]
-    [InlineData("\"C:\\Users\\Someone\\FoundryConnector.Tray.exe\"")]
-    [InlineData("\"\\\\server\\share\\FoundryConnector.Tray.exe\"")]
-    [InlineData("FoundryConnector.Tray.exe")]
+    [InlineData("\"C:\\Users\\Someone\\OccipLab.Connector.Tray.exe\"")]
+    [InlineData("\"\\\\server\\share\\OccipLab.Connector.Tray.exe\"")]
+    [InlineData("OccipLab.Connector.Tray.exe")]
     public void A_value_that_is_missing_names_another_program_or_lies_outside_program_files_gives_nothing(string? runValue)
     {
         Assert.Null(InstallFolderRule.FromTrayCommand(runValue, Roots));
@@ -380,12 +380,12 @@ public sealed class FlowHardeningTests
     }
 
     private static SetupStart Start(string? installed) =>
-        new(installed, "0.5.0", false, false, false, @"C:\Program Files\Foundry Connector");
+        new(installed, "0.5.0", false, false, false, @"C:\Program Files\OccipLab Connector");
 
     [Fact]
     public void An_update_keeps_the_folder_the_connector_is_installed_in_and_hands_it_to_the_msi()
     {
-        var (flow, engine, _, _) = Make(installedTray: $"\"{Custom}\\FoundryConnector.Tray.exe\"");
+        var (flow, engine, _, _) = Make(installedTray: $"\"{Custom}\\OccipLab.Connector.Tray.exe\"");
 
         flow.Detected(Start("0.4.0"));
         Assert.Equal(Custom, flow.View.Folder);
@@ -397,12 +397,12 @@ public sealed class FlowHardeningTests
     [Fact]
     public void A_repair_and_a_quiet_update_keep_it_too()
     {
-        var repair = Make(installedTray: $"\"{Custom}\\FoundryConnector.Tray.exe\"");
+        var repair = Make(installedTray: $"\"{Custom}\\OccipLab.Connector.Tray.exe\"");
         repair.Flow.Detected(Start("0.5.0"));
         repair.Flow.PrimaryClicked();
         Assert.Equal([$"folder {Custom}", "plan Repair"], repair.Engine.Calls);
 
-        var quiet = Make(SetupDisplay.Quiet, installedTray: $"\"{Custom}\\FoundryConnector.Tray.exe\"");
+        var quiet = Make(SetupDisplay.Quiet, installedTray: $"\"{Custom}\\OccipLab.Connector.Tray.exe\"");
         quiet.Flow.Detected(Start("0.4.0"));
         Assert.Equal([$"folder {Custom}", "plan Update"], quiet.Engine.Calls);
     }
@@ -410,27 +410,27 @@ public sealed class FlowHardeningTests
     [Fact]
     public async Task The_tray_after_an_update_is_started_from_the_kept_folder()
     {
-        var existing = new HashSet<string> { $@"{Custom}\FoundryConnector.Tray.exe" };
-        var (flow, _, starter, _) = Make(installedTray: $"\"{Custom}\\FoundryConnector.Tray.exe\"", existing: existing);
+        var existing = new HashSet<string> { $@"{Custom}\OccipLab.Connector.Tray.exe" };
+        var (flow, _, starter, _) = Make(installedTray: $"\"{Custom}\\OccipLab.Connector.Tray.exe\"", existing: existing);
         flow.Detected(Start("0.4.0"));
         flow.PrimaryClicked();
         flow.Planned(true, 0);
 
         await flow.AppliedAsync(0, false, null);
 
-        Assert.Equal([new ProcessSpec($@"{Custom}\FoundryConnector.Tray.exe", string.Empty)], starter.Started);
+        Assert.Equal([new ProcessSpec($@"{Custom}\OccipLab.Connector.Tray.exe", string.Empty)], starter.Started);
     }
 
     [Fact]
     public void A_first_install_ignores_a_leftover_run_value_and_an_unusable_one_falls_back_to_the_default()
     {
-        var first = Make(installedTray: $"\"{Custom}\\FoundryConnector.Tray.exe\"");
+        var first = Make(installedTray: $"\"{Custom}\\OccipLab.Connector.Tray.exe\"");
         first.Flow.Detected(Start(null));
-        Assert.Equal(@"C:\Program Files\Foundry Connector", first.Flow.View.Folder);
+        Assert.Equal(@"C:\Program Files\OccipLab Connector", first.Flow.View.Folder);
 
-        var outside = Make(installedTray: "\"C:\\Users\\Someone\\FoundryConnector.Tray.exe\"");
+        var outside = Make(installedTray: "\"C:\\Users\\Someone\\OccipLab.Connector.Tray.exe\"");
         outside.Flow.Detected(Start("0.4.0"));
-        Assert.Equal(@"C:\Program Files\Foundry Connector", outside.Flow.View.Folder);
+        Assert.Equal(@"C:\Program Files\OccipLab Connector", outside.Flow.View.Folder);
     }
 
     [Fact]
@@ -453,7 +453,7 @@ public sealed class FlowHardeningTests
     public async Task A_result_that_cannot_be_shown_is_logged_and_ends_setup_with_an_error_instead_of_being_lost()
     {
         var starter = new FakeStarter { StartFails = new NotSupportedException("no shell") };
-        var existing = new HashSet<string> { @"C:\Program Files\Foundry Connector\FoundryConnector.Tray.exe" };
+        var existing = new HashSet<string> { @"C:\Program Files\OccipLab Connector\OccipLab.Connector.Tray.exe" };
         var (flow, engine, _, log) = Make(starter: starter, existing: existing);
         flow.Detected(Start(null));
         flow.PrimaryClicked();

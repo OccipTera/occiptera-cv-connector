@@ -24,8 +24,8 @@ public sealed class CommandDispatcherTests : IDisposable
     {
         var code = await Dispatch();
         Assert.Equal(ExitCodes.BadUsage, code);
-        Assert.Contains("foundry-connector pair", _streams.OutText);
-        Assert.Contains("foundry-connector doctor", _streams.OutText);
+        Assert.Contains("occiplab-connector pair", _streams.OutText);
+        Assert.Contains("occiplab-connector doctor", _streams.OutText);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class CommandDispatcherTests : IDisposable
     {
         var code = await Dispatch("--help");
         Assert.Equal(ExitCodes.Ok, code);
-        Assert.Contains("foundry-connector run", _streams.OutText);
+        Assert.Contains("occiplab-connector run", _streams.OutText);
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class CommandDispatcherTests : IDisposable
     {
         var code = await Dispatch(command, "--help");
         Assert.Equal(ExitCodes.Ok, code);
-        Assert.Contains($"foundry-connector {command}", _streams.OutText);
+        Assert.Contains($"occiplab-connector {command}", _streams.OutText);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class CommandDispatcherTests : IDisposable
         var code = await Dispatch("pair");
         Assert.Equal(ExitCodes.BadUsage, code);
         Assert.Contains("the pairing code is missing", _streams.ErrText);
-        Assert.Contains("foundry-connector pair", _streams.ErrText);
+        Assert.Contains("occiplab-connector pair", _streams.ErrText);
     }
 
     [Theory]

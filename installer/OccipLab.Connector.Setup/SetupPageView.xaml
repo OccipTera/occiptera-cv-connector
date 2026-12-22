@@ -20,7 +20,7 @@
       <Border x:Name="IconBox" Grid.Column="0" Width="88" Height="88" CornerRadius="20" VerticalAlignment="Top"
               Background="{DynamicResource AccentSoft}">
         <Grid>
-          <Image x:Name="AppIcon" Width="56" Height="56" Source="pack://application:,,,/FoundryConnector.Setup;component/Assets/app-icon.png"
+          <Image x:Name="AppIcon" Width="56" Height="56" Source="pack://application:,,,/OccipLab.Connector.Setup;component/Assets/app-icon.png"
                  RenderOptions.BitmapScalingMode="HighQuality" />
           <ui:Glyph x:Name="StateGlyph" Size="40" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
         </Grid>

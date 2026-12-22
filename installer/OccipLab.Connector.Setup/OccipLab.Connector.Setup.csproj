@@ -1,12 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Pinned to the name before the rename: pack URIs, the installer and the files on disk use it. -->
-    <AssemblyName>FoundryConnector.Setup</AssemblyName>
     <RootNamespace>OccipLab.Connector.Setup</RootNamespace>
   </PropertyGroup>
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <!-- The bootstrapper application of FoundryConnectorSetup.exe (design 25 section 12): WPF windows in the connector window's theme. WiX 5 runs it as its own
+    <!-- The bootstrapper application of OccipLabConnectorSetup.exe (design 25 section 12): WPF windows in the connector window's theme. WiX 5 runs it as its own
          process, so it is a WinExe whose Main hands the engine to ManagedBootstrapperApplication.Run. -->
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>

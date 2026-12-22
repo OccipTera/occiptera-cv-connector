@@ -5,7 +5,7 @@ namespace OccipLab.Connector.Presentation.Tests;
 /// <summary>The setup window's view of the bootstrapper: one test per page, in the words of the approved mocks (setup-pages.html, installer-finish.html).</summary>
 public sealed class SetupViewModelTests
 {
-    private const string DefaultFolder = @"C:\Program Files\Foundry Connector";
+    private const string DefaultFolder = @"C:\Program Files\OccipLab Connector";
 
     private static SetupViewModel Fresh(string? installed = null)
     {
@@ -114,7 +114,7 @@ public sealed class SetupViewModelTests
         view.ShowFolderProblem();
 
         Assert.Equal(SetupPage.Options, view.Page);
-        Assert.Equal(@"Choose a folder inside Program Files, for example C:\Program Files\Foundry Connector.", view.Note);
+        Assert.Equal(@"Choose a folder inside Program Files, for example C:\Program Files\OccipLab Connector.", view.Note);
 
         view.SetFolder(@"D:\Apps\OccipLab");
         Assert.Equal(SetupPage.Welcome, view.Page);

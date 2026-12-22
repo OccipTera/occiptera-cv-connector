@@ -1,6 +1,6 @@
 # Signs files with the code-signing certificate, timestamped, and checks the signature (signtool verify /pa).
 #
-#   build/sign.ps1 -Path build/FoundryConnector-1.2.3.msi
+#   build/sign.ps1 -Path build/OccipLabConnector-1.2.3.msi
 #
 # This script only runs when a certificate was asked for: the callers (the workflows and build/build-bundle.ps1) decide that from the
 # certificate secret, and a build without the secret never reaches it. It therefore fails when no certificate is given, rather than

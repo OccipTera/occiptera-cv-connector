@@ -2,9 +2,8 @@
 
   <PropertyGroup>
     <OutputType>Package</OutputType>
-    <AssemblyName>FoundryConnector</AssemblyName>
-    <!-- The MSI keeps its file name: build/publish.ps1 and the bundle read FoundryConnector.Installer.msi. -->
-    <OutputName>FoundryConnector.Installer</OutputName>
+    <!-- The MSI file is OccipLab.Connector.Installer.msi: build/publish.ps1 and the bundle read it. -->
+    <OutputName>OccipLab.Connector.Installer</OutputName>
     <RootNamespace>OccipLab.Connector.Installer</RootNamespace>
     <!-- The MSI is only built on Windows (the CI job and build/publish.ps1); the solution build on
          Linux never compiles it. -->
