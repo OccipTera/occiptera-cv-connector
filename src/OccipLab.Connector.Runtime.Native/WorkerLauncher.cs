@@ -49,9 +49,9 @@ public static class WorkerLauncher
         }
 
         // The three generic folders (03 section 1, 04 section 4): the run folder is scratch, the cache and the models outlive the run.
-        env["FOUNDRY_RUN_DIR"] = paths.RunFolder;
-        env["FOUNDRY_CACHE_DIR"] = paths.CacheFolder;
-        env["FOUNDRY_MODEL_DIR"] = paths.ModelFolder;
+        env["OCCIPLAB_RUN_DIR"] = paths.RunFolder;
+        env["OCCIPLAB_CACHE_DIR"] = paths.CacheFolder;
+        env["OCCIPLAB_MODEL_DIR"] = paths.ModelFolder;
         // The GPUs the server chose, by UUID; an empty value hides every GPU (a CPU-only workload).
         env["CUDA_VISIBLE_DEVICES"] = string.Join(',', assignment.GpuUuids);
         // Our compiled modules first, then the role's wheels; the base layer's own packages are on the interpreter's default path.

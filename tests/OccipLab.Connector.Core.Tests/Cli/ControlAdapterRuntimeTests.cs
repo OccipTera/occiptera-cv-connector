@@ -81,8 +81,8 @@ public sealed class ControlAdapterRuntimeTests : IDisposable
             Env: new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1001", ["FOUNDRY_ATTEMPT_ID"] = Attempt,
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1001", ["OCCIPLAB_ATTEMPT_ID"] = Attempt,
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
             RunToken: new Secret("run-token-value"), ScratchGb: 20, CancelGraceSeconds: 60);
 

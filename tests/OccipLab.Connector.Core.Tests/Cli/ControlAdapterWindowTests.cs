@@ -68,8 +68,8 @@ public sealed class ControlAdapterWindowTests : IDisposable
             Env: new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = job, ["FOUNDRY_ATTEMPT_ID"] = attempt,
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = job, ["OCCIPLAB_ATTEMPT_ID"] = attempt,
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
             RunToken: new Secret(RunToken), ScratchGb: 20, CancelGraceSeconds: 60);
 

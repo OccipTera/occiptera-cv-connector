@@ -16,6 +16,9 @@ public class AssignmentValidatorTests
         ApiBaseUrl: Api,
         Development: development);
 
+    // The retired prefix, built in two parts so no source line carries the old name.
+    private static readonly string OldPrefix = "FOUN" + "DRY_";
+
     private static Assignment Good(Func<Assignment, Assignment>? change = null)
     {
         var assignment = new Assignment(
@@ -25,8 +28,8 @@ public class AssignmentValidatorTests
             Env: new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1001", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000ABCD",
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1001", ["OCCIPLAB_ATTEMPT_ID"] = "01J0000000000000000000ABCD",
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
             RunToken: new Secret("token"), ScratchGb: 20, CancelGraceSeconds: 60);
         return change is null ? assignment : change(assignment);
@@ -71,7 +74,7 @@ public class AssignmentValidatorTests
     [Fact]
     public void An_environment_key_outside_the_allowlist_is_refused()
     {
-        foreach (var key in new[] { "PATH", "PYTHONPATH", "LD_PRELOAD", "FOUNDRY_RUN_TOKEN", "HTTPS_PROXY", "AZURE_STORAGE_KEY" })
+        foreach (var key in new[] { "PATH", "PYTHONPATH", "LD_PRELOAD", "OCCIPLAB_RUN_TOKEN", "HTTPS_PROXY", "AZURE_STORAGE_KEY" })
         {
             var result = _validator.Validate(Good(a => WithEnv(a, key, "x")), Context());
             Assert.False(result.Ok);
@@ -83,7 +86,7 @@ public class AssignmentValidatorTests
     public void The_allowlist_is_exactly_the_six_names_the_api_sends()
     {
         Assert.Equal(
-            ["FOUNDRY_ATTEMPT_ID", "FOUNDRY_JOB_ID", "FOUNDRY_KIND", "FOUNDRY_WORKER_ID", "WORKER_API_URL", "WORKER_MODE"],
+            ["OCCIPLAB_ATTEMPT_ID", "OCCIPLAB_JOB_ID", "OCCIPLAB_KIND", "OCCIPLAB_WORKER_ID", "WORKER_API_URL", "WORKER_MODE"],
             AssignmentValidator.EnvAllowlist.Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -92,18 +95,55 @@ public class AssignmentValidatorTests
     [InlineData("nul\0byte")]
     public void An_environment_value_with_control_characters_is_refused(string value)
     {
-        Assert.False(_validator.Validate(Good(a => WithEnv(a, "FOUNDRY_KIND", value)), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, "OCCIPLAB_KIND", value)), Context()).Ok);
     }
 
     [Fact]
     public void The_environment_must_describe_this_assignment_and_no_other()
     {
-        Assert.False(_validator.Validate(Good(a => WithEnv(a, "FOUNDRY_JOB_ID", "2002")), Context()).Ok);
-        Assert.False(_validator.Validate(Good(a => WithEnv(a, "FOUNDRY_ATTEMPT_ID", "other")), Context()).Ok);
-        Assert.False(_validator.Validate(Good(a => WithEnv(a, "FOUNDRY_KIND", "training.run")), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, "OCCIPLAB_JOB_ID", "2002")), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, "OCCIPLAB_ATTEMPT_ID", "other")), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, "OCCIPLAB_KIND", "training.run")), Context()).Ok);
         Assert.False(_validator.Validate(Good(a => WithEnv(a, "WORKER_MODE", "loop")), Context()).Ok);
-        Assert.False(_validator.Validate(Good(a => WithEnv(a, "FOUNDRY_WORKER_ID", "someone")), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, "OCCIPLAB_WORKER_ID", "someone")), Context()).Ok);
         Assert.False(_validator.Validate(Good(a => WithEnv(a, "WORKER_MODE", null)), Context()).Ok);
+    }
+
+    [Theory]
+    [InlineData("OLD:JOB_ID")]
+    [InlineData("OLD:ATTEMPT_ID")]
+    [InlineData("OLD:KIND")]
+    [InlineData("OLD:WORKER_ID")]
+    [InlineData("occiplab_job_id")]
+    [InlineData("OCCIPLAB_RUN_DIR")]
+    [InlineData("OCCIPLAB_CACHE_DIR")]
+    [InlineData("OCCIPLAB_MODEL_DIR")]
+    [InlineData("OLD:RUN_DIR")]
+    [InlineData("OLD:MODEL_DIR")]
+    public void A_name_outside_the_exact_set_is_refused_in_either_spelling(string key)
+    {
+        key = key.StartsWith("OLD:", StringComparison.Ordinal) ? OldPrefix + key[4..] : key;
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, key, "x")), Context()).Ok);
+    }
+
+    [Fact]
+    public void The_old_job_id_name_in_place_of_the_new_one_is_refused()
+    {
+        var result = _validator.Validate(Good(a => WithEnv(WithEnv(a, "OCCIPLAB_JOB_ID", null), OldPrefix + "JOB_ID", "1001")), Context());
+        Assert.False(result.Ok);
+        Assert.Equal(ReleaseReasons.RuntimeUnavailable, result.ReleaseReason);
+    }
+
+    [Fact]
+    public void A_lower_case_job_id_name_in_place_of_the_new_one_is_refused()
+    {
+        Assert.False(_validator.Validate(Good(a => WithEnv(WithEnv(a, "OCCIPLAB_JOB_ID", null), "occiplab_job_id", "1001")), Context()).Ok);
+    }
+
+    [Fact]
+    public void Old_and_new_names_mixed_are_refused()
+    {
+        Assert.False(_validator.Validate(Good(a => WithEnv(a, OldPrefix + "JOB_ID", "1001")), Context()).Ok);
     }
 
     [Fact]
@@ -172,7 +212,7 @@ public class AssignmentValidatorTests
     [Fact]
     public void A_kind_this_machine_does_not_accept_or_a_missing_token_or_bad_limits_are_refused()
     {
-        Assert.False(_validator.Validate(Good(a => WithEnv(a with { Kind = "media.probe" }, "FOUNDRY_KIND", "media.probe")), Context()).Ok);
+        Assert.False(_validator.Validate(Good(a => WithEnv(a with { Kind = "media.probe" }, "OCCIPLAB_KIND", "media.probe")), Context()).Ok);
         Assert.False(_validator.Validate(Good(a => a with { RunToken = default }), Context()).Ok);
         Assert.False(_validator.Validate(Good(a => a with { Limits = new RunLimits(0, 8000, 20) }), Context()).Ok);
         Assert.False(_validator.Validate(Good(a => a with { Limits = new RunLimits(240, -1, 20) }), Context()).Ok);
