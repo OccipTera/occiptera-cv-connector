@@ -95,7 +95,7 @@ public class WorkerLauncherTests
     }
 
     [Fact]
-    public void The_environment_holds_the_seven_occiplab_names_and_no_foundry_name()
+    public void The_environment_holds_the_seven_occiplab_names_and_no_name_of_the_old_prefix()
     {
         var env = Build().Environment;
         foreach (var name in new[] { "OCCIPLAB_JOB_ID", "OCCIPLAB_ATTEMPT_ID", "OCCIPLAB_KIND", "OCCIPLAB_WORKER_ID", "OCCIPLAB_RUN_DIR", "OCCIPLAB_CACHE_DIR", "OCCIPLAB_MODEL_DIR" })
