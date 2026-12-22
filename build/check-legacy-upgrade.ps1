@@ -194,7 +194,7 @@ function New-PrecreatedFolder {
     $sid = (New-Object Security.Principal.NTAccount("$env:COMPUTERNAME\$stdUser")).Translate([Security.Principal.SecurityIdentifier])
     $security = New-Object Security.AccessControl.DirectorySecurity
     $security.SetOwner($sid)
-    [IO.Directory]::SetAccessControl($newData, $security)
+    [IO.FileSystemAclExtensions]::SetAccessControl((New-Object IO.DirectoryInfo $newData), $security)
     & icacls.exe $newData /grant "${stdUser}:(OI)(CI)F" /q | Out-Null
     $owner = (Get-Acl $newData).GetOwner([Security.Principal.SecurityIdentifier])
     if ($owner -ne $sid) { throw "could not make the standard user the owner of $newData (owner is $owner)" }
