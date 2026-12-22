@@ -60,7 +60,7 @@
         </Grid>
         <TextBlock x:Name="PairedHeading" Style="{StaticResource Heading1}" TextAlignment="Center" Margin="0,14,0,6" />
         <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="380"
-                   Text="This computer is ready to take jobs. Open Foundry to start one on its GPU." />
+                   Text="This computer is ready to take jobs. Open OccipLab to start one on its GPU." />
       </StackPanel>
     </StackPanel>
 

@@ -84,7 +84,7 @@ public sealed class PairingViewModelTests
         Assert.Equal(PairingViewModel.Phase.Paired, view.Stage);
         Assert.Equal("Desk PC", view.PairedAs);
         Assert.Contains("GeForce RTX 3090", view.GpuLine);
-        Assert.Equal("Open Foundry", view.PrimaryButtonText);
+        Assert.Equal("Open OccipLab", view.PrimaryButtonText);
         Assert.Equal("Close", view.SecondaryButtonText);
     }
 

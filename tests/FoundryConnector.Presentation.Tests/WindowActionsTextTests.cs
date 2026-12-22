@@ -51,7 +51,7 @@ public sealed class WindowActionsTextTests
         var detach = ConfirmTexts.Detach();
         Assert.Equal("Detach this computer?", detach.Title);
         Assert.Equal(
-            "Foundry will no longer send jobs here and this computer’s credential is deleted. Windows will ask for an administrator.",
+            "OccipLab will no longer send jobs here and this computer’s credential is deleted. Windows will ask for an administrator.",
             detach.Message);
         Assert.Equal("Detach", detach.ConfirmButton);
         Assert.True(detach.Danger);

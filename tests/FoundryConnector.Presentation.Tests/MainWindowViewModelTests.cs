@@ -58,7 +58,7 @@ public sealed class MainWindowViewModelTests
         Assert.Equal("Desk PC", view.Header.MachineName);
         Assert.Equal("Not paired", view.Header.StateWord);
         Assert.Equal("unpaired", view.Header.IconKey);
-        Assert.Equal("Not paired with Foundry · connector 0.4.0", view.Header.Account);
+        Assert.Equal("Not paired with OccipLab · connector 0.4.0", view.Header.Account);
         Assert.False(view.CanPause);
         Assert.False(view.CanResume);
         Assert.True(view.DownloadsEnabled);
@@ -77,7 +77,7 @@ public sealed class MainWindowViewModelTests
         Assert.Equal(MainWindowMode.Cards, view.Mode);
         Assert.Equal("Idle", view.Header.StateWord);
         Assert.Equal("idle", view.Header.IconKey);
-        Assert.Equal("Paired with Foundry · connector 0.4.0", view.Header.Account);
+        Assert.Equal("Paired with OccipLab · connector 0.4.0", view.Header.Account);
         Assert.True(view.CanPause);
         Assert.False(view.CanResume);
         Assert.Null(view.Notice);
@@ -164,7 +164,7 @@ public sealed class MainWindowViewModelTests
         Assert.Equal("Turned off", gpu2.StatusWord);
         Assert.Equal("off", gpu2.StatusKey);
         Assert.False(gpu2.IsOn);
-        Assert.Equal("Foundry will not send jobs to this GPU.", gpu2.Note);
+        Assert.Equal("OccipLab will not send jobs to this GPU.", gpu2.Note);
 
         var running = view.Jobs[0];
         Assert.Equal("Tracking", running.KindWord);

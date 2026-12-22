@@ -40,19 +40,19 @@ Windows does not restart it. Opening OccipLab Connector again (the Start menu en
 administrator may start a service. If the prompt is refused the window opens and its **Start it** button asks again.
 
 - **Not paired:** the window offers **Pair** (the pairing code from the web app's My machines) and **Run checks**.
-- **Resources:** every GPU found, with how much memory is free and what it is doing. **Use for Foundry jobs** turns a GPU off or on. A GPU that is off
+- **Resources:** every GPU found, with how much memory is free and what it is doing. **Use for OccipLab jobs** turns a GPU off or on. A GPU that is off
   gets no new jobs, and the web app shows it as off; with every GPU off the machine takes no GPU jobs. Turning off a GPU that is running a job asks
   first: the job keeps running and only new jobs stop coming. The choice is kept across restarts.
 - **Jobs on this computer:** each running job with its progress. **Stop** ends it as stopped by you (it has up to 60 seconds to save its work, and the web
   app offers to run it again); while it is stopping, **Force stop now** ends it at once and may lose the work since its last save.
-- **Runtimes:** the tracking and training runtimes this computer downloads from Foundry, checked before they run. A runtime that is not here yet shows a
+- **Runtimes:** the tracking and training runtimes this computer downloads from OccipLab, checked before they run. A runtime that is not here yet shows a
   notice and **Download now** (the whole set, one at a time) or **Download** on its own row; **Later** hides the notice until the window is started again.
   A job that needs a runtime downloads it itself, so a first job waits for it.
 - **Downloads** (the button with a badge for downloads under way) opens a list with the speed and time left. **Pause** keeps what was fetched and **Resume**
   continues from there, also after the computer restarts; **Stop** deletes the unfinished download. While a job waits for a download it cannot be paused, and
   stopping it asks first because the job stops too. A failed download shows **Retry** and resumes from where it stopped.
 - **Pause new work** stops new jobs until you resume, for an hour, or until tomorrow morning; jobs already running keep going.
-- The **...** menu has Open Foundry, Run checks, Show logs, the theme (System, Light or Dark, kept per Windows user) and **Detach this computer...**, which asks for
+- The **...** menu has Open OccipLab, Run checks, Show logs, the theme (System, Light or Dark, kept per Windows user) and **Detach this computer...**, which asks for
   an administrator (the Windows prompt), forgets this computer's credential and returns the window to Not paired. If you refuse the prompt, nothing changes.
 - If the service is not running, the window says so and **Start it** asks Windows for an administrator and starts it.
 

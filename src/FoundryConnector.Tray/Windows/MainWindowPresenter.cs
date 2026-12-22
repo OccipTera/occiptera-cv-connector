@@ -29,7 +29,7 @@ public sealed class MainWindowPresenter(TrayController controller, DownloadsTrac
     /// <summary>"Later" was chosen on the download notice: it stays hidden until the window is started again.</summary>
     public bool NoticeDismissed { get; private set; }
 
-    /// <summary>The web app's address the service last reported, for the menu's "Open Foundry".</summary>
+    /// <summary>The web app's address the service last reported, for the menu's "Open OccipLab".</summary>
     public string? WebUrl => controller.WebUrl;
 
     /// <summary>Asks the service for its status. A service that is not there is the service-down view, not an error.</summary>

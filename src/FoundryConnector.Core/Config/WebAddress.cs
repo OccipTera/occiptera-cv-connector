@@ -1,6 +1,6 @@
 namespace FoundryConnector.Config;
 
-/// <summary>The address of the web app the tray's "Open Foundry" opens: an absolute https address, or nothing.</summary>
+/// <summary>The address of the web app the tray's "Open OccipLab" opens: an absolute https address, or nothing.</summary>
 public static class WebAddress
 {
     public static string? OrNull(string? text) =>

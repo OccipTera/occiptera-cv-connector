@@ -8,7 +8,7 @@ using FoundryConnector.Tray.Controls;
 namespace FoundryConnector.Tray.Windows;
 
 /// <summary>
-/// One GPU row of the Resources card (<c>main-window-*.png</c>): the tile, the name and its detail, the status in words, and the "Use for Foundry jobs" switch.
+/// One GPU row of the Resources card (<c>main-window-*.png</c>): the tile, the name and its detail, the status in words, and the "Use for OccipLab jobs" switch.
 /// The row is built once for a GPU and <see cref="Update"/>d in place on every tick, so the switch keeps its focus and nothing flickers.
 /// </summary>
 internal sealed class GpuRowView : Border
@@ -42,7 +42,7 @@ internal sealed class GpuRowView : Border
         Ui.In(grid, status, 2);
 
         var switchPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        switchPanel.Children.Add(Ui.Text("Use for Foundry jobs", 12.5, brush: "TextMuted"));
+        switchPanel.Children.Add(Ui.Text("Use for OccipLab jobs", 12.5, brush: "TextMuted"));
         _switch.Margin = new Thickness(8, 0, 8, 0);
         _switch.VerticalAlignment = VerticalAlignment.Center;
         switchPanel.Children.Add(_switch);
@@ -86,7 +86,7 @@ internal sealed class GpuRowView : Border
         _switchWord.Text = row.IsOn ? "On" : "Off";
         _tile.Opacity = _main.Opacity = row.IsOn ? 1 : 0.6;
         _switch.IsEnabled = row.Uuid is not null;
-        AutomationProperties.SetName(_switch, $"Use for Foundry jobs: {row.Name}");
+        AutomationProperties.SetName(_switch, $"Use for OccipLab jobs: {row.Name}");
         AutomationProperties.SetHelpText(_switch, row.StatusWord);
     }
 }

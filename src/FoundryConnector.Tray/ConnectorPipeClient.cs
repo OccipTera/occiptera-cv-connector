@@ -24,7 +24,7 @@ public interface IConnectorPipeClient
     /// <summary>End one run as stopped by the user; with <paramref name="force"/> its process tree is ended at once. False when nothing was stopped.</summary>
     Task<bool> StopRunAsync(string attemptId, bool force, CancellationToken cancellationToken);
 
-    /// <summary>Turn a GPU (by its UUID) on or off for Foundry jobs.</summary>
+    /// <summary>Turn a GPU (by its UUID) on or off for OccipLab jobs.</summary>
     Task SetGpuEnabledAsync(string uuid, bool enabled, CancellationToken cancellationToken);
 
     /// <summary>Start, or queue, the download of a role's runtime.</summary>

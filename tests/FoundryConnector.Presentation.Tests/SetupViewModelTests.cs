@@ -44,7 +44,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal("Install OccipLab Connector", view.Title);
-        Assert.Equal("Runs your Foundry GPU jobs on this computer, in the background.", view.Body);
+        Assert.Equal("Runs your OccipLab GPU jobs on this computer, in the background.", view.Body);
         Assert.Equal("Cancel", view.LeftLabel);
         Assert.Equal("Options", view.LinkLabel);
         Assert.Null(view.SecondaryLabel);
@@ -221,7 +221,7 @@ public sealed class SetupViewModelTests
         Assert.Equal(SetupPage.Finished, view.Page);
         Assert.Equal("OccipLab Connector is installed", view.Title);
         Assert.Equal(
-            "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.",
+            "One step left: pair this computer with your OccipLab account, using the code shown in the web app under Settings › My machines.",
             view.Body);
         Assert.Equal("Pair this computer", view.PrimaryLabel);
         Assert.Null(view.LeftLabel);

@@ -57,7 +57,7 @@ public sealed record FlyoutEntry(FlyoutItem? Item)
 }
 
 /// <summary>
-/// The tray flyout's content for one state of the connector, as the mocks <c>tray-flyout-*.png</c> show it: the header (state dot, "Foundry
+/// The tray flyout's content for one state of the connector, as the mocks <c>tray-flyout-*.png</c> show it: the header (state dot, "OccipLab
 /// Connector - state", one detail line, a progress bar when a run or a download has one) and the rows in their order. Pure, so every state is
 /// unit-tested without a desktop; the window only draws it.
 /// </summary>
@@ -208,7 +208,7 @@ public sealed class TrayFlyoutViewModel
         entries.Add(Row(new FlyoutItem(FlyoutAction.Downloads, "Downloads", "download", Right: menu.DownloadsLabel)));
         if (menu.CanOpenFoundry)
         {
-            entries.Add(Row(new FlyoutItem(FlyoutAction.OpenFoundry, "Open Foundry", "ext")));
+            entries.Add(Row(new FlyoutItem(FlyoutAction.OpenFoundry, "Open OccipLab", "ext")));
         }
 
         AddLogsAndChecks(entries, menu);

@@ -170,7 +170,7 @@
       <Image Source="pack://application:,,,/FoundryConnector.Tray;component/Assets/app-icon.png" Width="88" Height="88" RenderOptions.BitmapScalingMode="HighQuality"
              AutomationProperties.Name="OccipLab Connector icon" HorizontalAlignment="Center" />
       <TextBlock Text="Pair this computer" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,6" />
-      <TextBlock Text="Pair this computer with your Foundry account to run jobs on its GPU." Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="440" Margin="0,0,0,16" />
+      <TextBlock Text="Pair this computer with your OccipLab account to run jobs on its GPU." Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="440" Margin="0,0,0,16" />
       <Border x:Name="HeroGpu" HorizontalAlignment="Center" CornerRadius="6" Padding="14,9" Background="{DynamicResource AccentSoft}" Visibility="Collapsed">
         <StackPanel Orientation="Horizontal">
           <ui:Glyph Kind="cpu" Foreground="{DynamicResource AccentText}" />
