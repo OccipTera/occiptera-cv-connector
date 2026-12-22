@@ -29,7 +29,7 @@ internal static class ActivitySpecs
 
     public static ActivitySpec Detach() => new(
         DetachKey, "Detaching this computer...", "Confirm the Windows administrator prompt if it appears.", "Do not close the connector until this finishes.",
-        "Detached this computer", "It no longer takes Foundry jobs. Pair it again to use it.", "Could not detach this computer");
+        "Detached this computer", "It no longer takes OccipLab jobs. Pair it again to use it.", "Could not detach this computer");
 
     public static ActivitySpec Gpu(string uuid, bool enabled) => new(
         $"gpu:{uuid}", enabled ? "Turning the GPU on..." : "Turning the GPU off...", "The connector is telling the service.", Short,

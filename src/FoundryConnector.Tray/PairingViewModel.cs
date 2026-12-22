@@ -119,7 +119,7 @@ public sealed class PairingViewModel
             $"Paired as {pairedAs}",
             null, null, gpu,
             pairedAs, null, pairedAs,
-            "Open Foundry", "Close",
+            "Open OccipLab", "Close",
             true);
     }
 
@@ -148,7 +148,7 @@ public sealed class PairingViewModel
             "The NVIDIA driver is older than the runtimes need. Update it, then check again.";
         public const string DriverLink = "Get the latest NVIDIA driver";
         public const string ServerUnreachable =
-            "The Foundry server cannot be reached. Check the connection, and the proxy setting, then check again.";
+            "The OccipLab server cannot be reached. Check the connection, and the proxy setting, then check again.";
         public const string ServiceNotRunning =
             "The connector service is not running. Start it, then try the pairing again.";
     }

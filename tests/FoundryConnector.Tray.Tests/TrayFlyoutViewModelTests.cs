@@ -40,7 +40,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal(
             [
                 "Open OccipLab Connector", "Pause new work", "Stop the current run…", "---",
-                "Downloads [1 active]", "Open Foundry", "Show logs", "Run checks", "---", "Exit",
+                "Downloads [1 active]", "Open OccipLab", "Show logs", "Run checks", "---", "Exit",
             ],
             Rows(view));
         Assert.True(view.Entries[1].Item!.HasSubmenu);
@@ -78,7 +78,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal(FlyoutDot.Success, view.Dot);
         Assert.Null(view.ProgressPercent);
         Assert.Equal(
-            ["Open OccipLab Connector", "Pause new work", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Exit"],
+            ["Open OccipLab Connector", "Pause new work", "---", "Downloads", "Open OccipLab", "Show logs", "Run checks", "---", "Exit"],
             Rows(view));
     }
 
@@ -104,7 +104,7 @@ public sealed class TrayFlyoutViewModelTests
         Assert.Equal($"No new work until {until.ToLocalTime():HH:mm}", view.Detail);
         Assert.Equal(FlyoutDot.Muted, view.Dot);
         Assert.Equal(
-            ["Open OccipLab Connector", "Resume", "---", "Downloads", "Open Foundry", "Show logs", "Run checks", "---", "Exit"],
+            ["Open OccipLab Connector", "Resume", "---", "Downloads", "Open OccipLab", "Show logs", "Run checks", "---", "Exit"],
             Rows(view));
         Assert.Equal("No new work until you resume", Flyout(Status(ConnectorState.Paused)).Detail);
     }
@@ -155,7 +155,7 @@ public sealed class TrayFlyoutViewModelTests
     {
         var view = Flyout(Status(ConnectorState.Idle) with { WebUrl = null });
 
-        Assert.DoesNotContain("Open Foundry", Rows(view));
+        Assert.DoesNotContain("Open OccipLab", Rows(view));
     }
 
     [Fact]

@@ -781,7 +781,7 @@ public partial class MainWindow : Window
 
     private void BuildMenus()
     {
-        _openFoundryItem = _more.AddItem("ext", "Open Foundry", () => SafeLaunch.OpenAddress(_presenter.WebUrl));
+        _openFoundryItem = _more.AddItem("ext", "Open OccipLab", () => SafeLaunch.OpenAddress(_presenter.WebUrl));
         _more.AddItem("check", "Run checks", _host.RunChecks);
         _more.AddItem("file", "Show logs", _host.ShowLogs);
         _more.AddSeparator();

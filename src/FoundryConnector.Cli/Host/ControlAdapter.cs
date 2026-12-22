@@ -414,7 +414,7 @@ public static class PairFailure
     public const string UpdateRequired = "This connector is too old for the server. Update the connector, then try again.";
 
     public const string ServerUnreachable =
-        "The Foundry server cannot be reached. Check the connection, and the proxy setting, then try again.";
+        "The OccipLab server cannot be reached. Check the connection, and the proxy setting, then try again.";
 
     public const string Refused = "The server refused the pairing. Try again, and see the connector's log if it keeps happening.";
 

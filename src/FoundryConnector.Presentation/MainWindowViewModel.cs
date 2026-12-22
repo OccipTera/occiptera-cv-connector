@@ -175,8 +175,8 @@ public sealed class MainWindowViewModel
         };
 
         var account = status.State == ConnectorState.NotPaired
-            ? $"Not paired with Foundry · connector {status.ConnectorVersion}"
-            : $"Paired with Foundry · connector {status.ConnectorVersion}";
+            ? $"Not paired with OccipLab · connector {status.ConnectorVersion}"
+            : $"Paired with OccipLab · connector {status.ConnectorVersion}";
 
         return new HeaderView(status.MachineName, stateWord, iconKey, account);
     }
@@ -248,7 +248,7 @@ public sealed class MainWindowViewModel
         string? note;
         if (!gpu.Enabled)
         {
-            (statusWord, statusKey, note) = ("Turned off", "off", "Foundry will not send jobs to this GPU.");
+            (statusWord, statusKey, note) = ("Turned off", "off", "OccipLab will not send jobs to this GPU.");
         }
         else if (!string.IsNullOrEmpty(gpu.InUseBy))
         {

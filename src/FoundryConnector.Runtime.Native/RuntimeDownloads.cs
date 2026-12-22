@@ -39,7 +39,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
 
     public const string NotDownloading = "That runtime is not being downloaded.";
 
-    public const string CouldNotCheck = "The Foundry server could not be reached to look at that runtime. Check the connection, then try again.";
+    public const string CouldNotCheck = "The OccipLab server could not be reached to look at that runtime. Check the connection, then try again.";
 
     private const long Gigabyte = 1024L * 1024 * 1024;
 
@@ -780,7 +780,7 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
                 {
                     entry.Problem = error is BundleInvalidException
                         ? "The runtime did not pass its safety check. It was not used."
-                        : "The runtime could not be looked at. Check the connection to the Foundry server.";
+                        : "The runtime could not be looked at. Check the connection to the OccipLab server.";
                 }
 
                 return;
@@ -913,10 +913,10 @@ public sealed class RuntimeDownloads : IRuntimeDownloads, IDisposable
     internal static string Describe(Exception exception) => exception switch
     {
         BundleInvalidException => "The runtime did not pass its safety check, so it was discarded. Try the download again.",
-        ConnectorApiException { Revoked: true } => "This computer is no longer paired with the Foundry server. Pair it again, then try the download.",
-        ConnectorApiException => "The Foundry server did not answer the request for the download. Check the connection, then try again.",
+        ConnectorApiException { Revoked: true } => "This computer is no longer paired with the OccipLab server. Pair it again, then try the download.",
+        ConnectorApiException => "The OccipLab server did not answer the request for the download. Check the connection, then try again.",
         UnauthorizedAccessException => "The connector cannot write to its download folder. Check that the folder is not locked, then try again.",
-        RuntimeNotAvailableException => "The Foundry server has no download for this runtime yet. Try again later.",
+        RuntimeNotAvailableException => "The OccipLab server has no download for this runtime yet. Try again later.",
         OperationCanceledException => "The download was interrupted. Try again.",
         HttpRequestException or IOException => "The download was interrupted. Check the connection, then try again.",
         _ => $"The download did not finish ({exception.GetType().Name}). Try again.",

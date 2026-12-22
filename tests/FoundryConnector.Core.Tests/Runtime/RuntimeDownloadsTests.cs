@@ -411,7 +411,7 @@ public sealed class RuntimeDownloadsTests : IDisposable
         await WaitUntilAsync(() => Status("tracking").Phase == RuntimePhase.Failed);
 
         Assert.Equal(
-            "The Foundry server did not answer the request for the download. Check the connection, then try again.",
+            "The OccipLab server did not answer the request for the download. Check the connection, then try again.",
             Status("tracking").Problem);
         Assert.Contains(_log.Warnings, w => w.Contains("ConnectorApiException", StringComparison.Ordinal) && w.Contains("503", StringComparison.Ordinal));
 
@@ -793,9 +793,9 @@ public sealed class RuntimeDownloadsTests : IDisposable
 
         await ExpectAsync(("tracking", "1.0.0"));
 
-        Assert.Equal("The runtime could not be looked at. Check the connection to the Foundry server.", Status("tracking").Problem);
+        Assert.Equal("The runtime could not be looked at. Check the connection to the OccipLab server.", Status("tracking").Problem);
         var refused = await Assert.ThrowsAsync<ControlRefusedException>(() => _downloads.DownloadAsync("tracking", CancellationToken.None));
-        Assert.StartsWith("The Foundry server could not be reached", refused.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The OccipLab server could not be reached", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(_log.All, line => line.Contains("T0KEN", StringComparison.Ordinal));
 
         _bundles.PresenceError = null;

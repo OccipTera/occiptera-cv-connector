@@ -37,7 +37,7 @@ public sealed class SetupViewModel
 {
     // Every word below is the approved mock's (docs/design/25-connector-window/mocks/setup-pages.html and installer-finish.html).
     private const string WelcomeTitle = "Install OccipLab Connector";
-    private const string WelcomeBody = "Runs your Foundry GPU jobs on this computer, in the background.";
+    private const string WelcomeBody = "Runs your OccipLab GPU jobs on this computer, in the background.";
     private const string WelcomePrimary = "Install";
     private const string WelcomeLink = "Options";
 
@@ -63,7 +63,7 @@ public sealed class SetupViewModel
     private const string CancellingStep = "Undoing what was done so far...";
 
     private const string FinishedTitle = "OccipLab Connector is installed";
-    private const string FinishedBody = "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.";
+    private const string FinishedBody = "One step left: pair this computer with your OccipLab account, using the code shown in the web app under Settings › My machines.";
     private const string FinishedPrimary = "Pair this computer";
 
     private const string FailedTitle = "Setup failed";

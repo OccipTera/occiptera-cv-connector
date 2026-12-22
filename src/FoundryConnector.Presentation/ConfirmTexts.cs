@@ -28,7 +28,7 @@ public static class ConfirmTexts
 
     public static ConfirmText Detach() => new(
         "Detach this computer?",
-        "Foundry will no longer send jobs here and this computer’s credential is deleted. Windows will ask for an administrator.",
+        "OccipLab will no longer send jobs here and this computer’s credential is deleted. Windows will ask for an administrator.",
         "Detach",
         true,
         "unplug",

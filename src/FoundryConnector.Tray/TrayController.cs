@@ -18,7 +18,7 @@ public sealed class TrayController
         _now = now ?? (() => DateTimeOffset.Now);
     }
 
-    /// <summary>The web app's address the service last reported (its <c>webUrl</c> setting), for "Open Foundry"; null until one is set.</summary>
+    /// <summary>The web app's address the service last reported (its <c>webUrl</c> setting), for "Open OccipLab"; null until one is set.</summary>
     public string? WebUrl { get; private set; }
 
     /// <summary>The service's own status, raw: the pairing window shows the probed GPUs from it before anything is sent.</summary>
