@@ -30,10 +30,11 @@
            InstallerVersion="500"
            Compressed="yes">
 
-    <!-- The old product is removed after InstallInitialize, inside this install's own transaction, so a failed install rolls its removal back
-         and the rollback actions below can put the old service back. The default schedule (afterInstallValidate) removes it in a transaction
-         of its own, which a later failure cannot undo. -->
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <!-- The old product is removed after InstallExecute, still before InstallFinalize, so it stays inside this install's own transaction: a failed
+         install rolls its removal back, and the rollback action below can put the old service back. The default schedule (afterInstallValidate)
+         removes it in a transaction of its own, which a later failure cannot undo. It cannot go right after InstallInitialize with a script
+         action in front of it: Windows Installer refuses that (error 2613, the install fails with 1603). -->
+    <MajorUpgrade Schedule="afterInstallExecute"
                   AllowDowngrades="no"
                   DowngradeErrorMessage="A newer version of the OccipLab Connector is already installed." />
 
@@ -105,11 +106,11 @@
       <Custom Action="RollbackInstallConnector" Before="InstallConnector" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
-    <!-- An upgrade removes the earlier product after InstallInitialize. If the rest of the install fails, Windows Installer puts its files back,
+    <!-- An upgrade removes the earlier product after InstallExecute. If the rest of the install fails, Windows Installer puts its files back,
          and this action (it runs after that) starts its service again with its own `install`, so the machine ends as it began: the earlier
          service running, paired, with its data. Only when the earlier program was found. -->
     <InstallExecuteSequence>
-      <Custom Action="RollbackLegacyService" Before="RemoveExistingProducts" Condition="legacycli AND NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="RollbackLegacyService" After="InstallInitialize" Condition="legacycli AND NOT (REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
     <!-- After the whole install succeeded: remove the earlier install's data folder and revoke its credential (best effort, never on removal). A
