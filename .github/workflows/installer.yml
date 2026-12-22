@@ -211,3 +211,70 @@ jobs:
           name: occiplab-connector-setup-logs
           path: build/logs
           if-no-files-found: ignore
+
+  # The upgrade from the earlier (Foundry) build, v0.5.1-dev, to this branch, through the MSI and through the setup.exe (design 335, controls 15 and 17;
+  # build/check-legacy-upgrade.ps1 has the scenarios): a good upgrade, then a forced failure in which a failed upgrade must leave the earlier service
+  # running with its data. The earlier build is made from a worktree of its tag, with its own build scripts. Everything is unsigned: it is a test of the
+  # install sequence, not of the signature, and it needs no secret. The runner is a throw-away machine and an administrator.
+  legacy-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TEST_API_URL: https://installer-test.invalid
+      LEGACY_TAG: v0.5.1-dev
+      LEGACY_VERSION: 0.5.1
+      NEW_VERSION: 0.6.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The earlier build's tag is needed for its worktree.
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the earlier version from a worktree of its tag
+        shell: pwsh
+        run: |
+          $legacy = Join-Path $env:RUNNER_TEMP "legacy"
+          git worktree add --detach $legacy "refs/tags/$env:LEGACY_TAG"
+          if ($LASTEXITCODE -ne 0) { throw "no worktree of $env:LEGACY_TAG" }
+          Push-Location $legacy
+          try {
+            # The tag's own build scripts: they make FoundryConnector-<v>.msi and FoundryConnectorSetup-<v>.exe in its build folder.
+            ./build/publish.ps1 -Version $env:LEGACY_VERSION -ApiUrl $env:TEST_API_URL
+          } finally {
+            Pop-Location
+          }
+          foreach ($f in "FoundryConnector-$env:LEGACY_VERSION.msi", "FoundryConnectorSetup-$env:LEGACY_VERSION.exe") {
+            if (-not (Test-Path (Join-Path $legacy "build/$f"))) { throw "the earlier build did not produce $f" }
+          }
+
+      - name: Build this branch (the MSI and the setup.exe)
+        shell: pwsh
+        run: |
+          ./build/publish.ps1 -Version $env:NEW_VERSION -ApiUrl $env:TEST_API_URL
+          foreach ($f in "OccipLabConnector-$env:NEW_VERSION.msi", "OccipLabConnectorSetup-$env:NEW_VERSION.exe") {
+            if (-not (Test-Path "build/$f")) { throw "this branch did not produce $f" }
+          }
+
+      - name: Upgrade from the earlier build, good and failed
+        shell: pwsh
+        run: |
+          $legacy = Join-Path $env:RUNNER_TEMP "legacy/build"
+          ./build/check-legacy-upgrade.ps1 `
+            -OldMsi "$legacy/FoundryConnector-$env:LEGACY_VERSION.msi" `
+            -OldSetup "$legacy/FoundryConnectorSetup-$env:LEGACY_VERSION.exe" `
+            -NewMsi "build/OccipLabConnector-$env:NEW_VERSION.msi" `
+            -NewSetup "build/OccipLabConnectorSetup-$env:NEW_VERSION.exe" `
+            -NewVersion $env:NEW_VERSION `
+            -LogDir build/logs-legacy
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: occiplab-connector-legacy-upgrade-logs
+          path: build/logs-legacy
+          if-no-files-found: ignore
