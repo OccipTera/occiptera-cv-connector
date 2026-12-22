@@ -41,11 +41,13 @@ public static class DataFolderSecurity
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(serviceSid);
-        return Inspect(path, TrustedOwners(serviceSid, extraTrusted)) is null;
+        var trusted = TrustedOwners(serviceSid, extraTrusted);
+        return Inspect(path, trusted, trusted, recursive: true) is null;
     }
 
     // Tests run without administrator rights, so they name the owner they can set; the public Apply always uses Administrators.
-    internal static void Apply(IPaths paths, SecurityIdentifier serviceAccount, SecurityIdentifier owner, IReadOnlyCollection<SecurityIdentifier> extraTrusted)
+    internal static void Apply(IPaths paths, SecurityIdentifier serviceAccount, SecurityIdentifier owner, IReadOnlyCollection<SecurityIdentifier> extraTrusted,
+        IReadOnlyCollection<SecurityIdentifier>? folderOnlyTrusted = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(serviceAccount);
@@ -53,7 +55,9 @@ public static class DataFolderSecurity
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
         var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-        var trusted = TrustedOwners(serviceAccount, extraTrusted);
+        var trusted = TrustedOwners(serviceAccount, extraTrusted); // who may own anything inside the folders
+        var folderTrusted = new HashSet<SecurityIdentifier>(trusted);  // who may own the folders themselves (tests add the account they run as)
+        folderTrusted.UnionWith(folderOnlyTrusted ?? []);
 
         DirectorySecurity Build(bool usersRead)
         {
@@ -73,13 +77,14 @@ public static class DataFolderSecurity
             return security;
         }
 
-        EnsureFolder(paths.Data, Build(false), trusted);
+        // The root is walked in full; a child inside it was covered by that walk, so it is only checked itself (not walked again).
+        EnsureFolder(paths.Data, Build(false), folderTrusted, trusted, recursive: true);
         foreach (var folder in new[] { paths.Config, paths.Runs, paths.Layers })
         {
-            EnsureFolder(folder, Build(false), trusted);
+            EnsureFolder(folder, Build(false), folderTrusted, trusted, recursive: false);
         }
 
-        EnsureFolder(paths.Logs, Build(true), trusted);
+        EnsureFolder(paths.Logs, Build(true), folderTrusted, trusted, recursive: false);
     }
 
     private static HashSet<SecurityIdentifier> TrustedOwners(SecurityIdentifier serviceSid, IReadOnlyCollection<SecurityIdentifier> extra)
@@ -95,15 +100,15 @@ public static class DataFolderSecurity
 
     // A new folder is created with its owner and access list in the one create call, so there is no moment when it is open to others. An existing one is
     // used only after it passes the same inspection; a created one is inspected too, which catches a folder planted between the check and the create.
-    private static void EnsureFolder(string path, DirectorySecurity security, HashSet<SecurityIdentifier> trusted)
+    private static void EnsureFolder(string path, DirectorySecurity security, HashSet<SecurityIdentifier> folderTrusted, HashSet<SecurityIdentifier> entryTrusted, bool recursive)
     {
-        var existed = Directory.Exists(path) || File.Exists(path);
+        var existed = Exists(path);
         if (!existed)
         {
             new DirectoryInfo(path).Create(security);
         }
 
-        var reason = Inspect(path, trusted);
+        var reason = Inspect(path, folderTrusted, entryTrusted, recursive);
         if (reason is not null)
         {
             throw new DataFolderRefusedException(path, reason);
@@ -123,8 +128,26 @@ public static class DataFolderSecurity
         }
     }
 
+    // Asks about the entry itself, never what a link points to, so a dangling link counts as existing (and is then refused as a link).
+    private static bool Exists(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // something is there that cannot be read: let the inspection refuse it
+        }
+    }
+
     /// <summary>Null when the folder may be used, otherwise the reason it may not (no secrets in it).</summary>
-    private static string? Inspect(string path, HashSet<SecurityIdentifier> trusted)
+    private static string? Inspect(string path, HashSet<SecurityIdentifier> folderTrusted, HashSet<SecurityIdentifier> entryTrusted, bool recursive)
     {
         FileAttributes attributes;
         try
@@ -148,38 +171,51 @@ public static class DataFolderSecurity
 
         try
         {
-            var owner = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (owner is null || !trusted.Contains(owner))
+            if (OwnerOf(new DirectoryInfo(path)) is not { } rootOwner || !folderTrusted.Contains(rootOwner))
             {
                 return "it is owned by an account that is not SYSTEM, Administrators or the connector service";
             }
 
-            return ContainsReparsePoint(path) ? "it contains a link (reparse point)" : null;
+            return recursive ? InspectEntries(new DirectoryInfo(path), entryTrusted) : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             return "it cannot be inspected";
         }
     }
 
-    // Walks the tree without following any link: a reparse point is reported, never entered.
-    private static bool ContainsReparsePoint(string folder)
+    private static SecurityIdentifier? OwnerOf(FileSystemInfo entry) => entry switch
+    {
+        DirectoryInfo directory => directory.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier,
+        FileInfo file => file.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier,
+        _ => null,
+    };
+
+    // Walks the tree once without following any link: a reparse point is reported, never entered, and every file and folder must be owned by a trusted
+    // account (a file a standard user planted in a trusted folder is as unsafe as a folder they own).
+    private static string? InspectEntries(DirectoryInfo folder, HashSet<SecurityIdentifier> trusted)
     {
         var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false, IgnoreInaccessible = false };
-        foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
+        foreach (var entry in folder.EnumerateFileSystemInfos("*", options))
         {
             if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
             {
-                return true;
+                return "it contains a link (reparse point)";
             }
 
-            if (entry is DirectoryInfo directory && ContainsReparsePoint(directory.FullName))
+            var owner = OwnerOf(entry);
+            if (owner is null || !trusted.Contains(owner))
             {
-                return true;
+                return "it contains an entry owned by an account that is not SYSTEM, Administrators or the connector service";
+            }
+
+            if (entry is DirectoryInfo directory && InspectEntries(directory, trusted) is { } reason)
+            {
+                return reason;
             }
         }
 
-        return false;
+        return null;
     }
 }
 

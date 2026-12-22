@@ -89,9 +89,10 @@ public sealed class DataFolderSecurityTests : IDisposable
         using var me = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator))
         {
-            // Without administrator rights Windows will not let anyone set Administrators as owner; the refusal below still proves the path is used.
+            // Without administrator rights Windows will not let anyone set Administrators as owner, so the call must fail with exactly this exception
+            // (the owner it names is the one it tried to set) and leave no trusted-looking root behind.
             var paths = NewPaths(out _);
-            Assert.ThrowsAny<Exception>(() => DataFolderSecurity.Apply(paths, me.User!));
+            Assert.Throws<IOException>(() => DataFolderSecurity.Apply(paths, me.User!));
             return;
         }
 
@@ -137,6 +138,50 @@ public sealed class DataFolderSecurityTests : IDisposable
 
         Refused(paths, root, "link");
         Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
+    [Fact]
+    public void A_root_that_is_a_dangling_junction_is_refused_not_a_raw_io_error()
+    {
+        if (!OperatingSystem.IsWindows()) { return; }
+        var paths = NewPaths(out var root);
+        var target = Path.Combine(_temp, "gone");
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(Path.GetDirectoryName(root)!);
+        Junction(root, target);
+        Directory.Delete(target);
+
+        Refused(paths, root, "link");
+    }
+
+    [Fact]
+    public void A_file_inside_a_trusted_folder_owned_by_someone_else_is_refused()
+    {
+        if (!OperatingSystem.IsWindows()) { return; }
+        UntrustedFile(deep: false);
+    }
+
+    [Fact]
+    public void A_deep_file_and_a_subfolder_owned_by_someone_else_are_refused()
+    {
+        if (!OperatingSystem.IsWindows()) { return; }
+        UntrustedFile(deep: true);
+    }
+
+    // The account the tests run as is trusted for the folders themselves only, so what it creates inside them stands for what a standard user planted.
+    [SupportedOSPlatform("windows")]
+    private void UntrustedFile(bool deep)
+    {
+        var paths = NewPaths(out _);
+        using var me = WindowsIdentity.GetCurrent();
+        DataFolderSecurity.Apply(paths, me.User!, me.User!, [me.User!]);
+        var folder = deep ? Path.Combine(paths.Runs, "a", "b") : paths.Config;
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "planted.txt"), "x");
+
+        var ex = Assert.Throws<DataFolderRefusedException>(() => DataFolderSecurity.Apply(paths, DataFolderSecurity.ServiceSid("OccipLabConnector"), me.User!, [], [me.User!]));
+        Assert.Equal(paths.Data, ex.Path);
+        Assert.Contains("owned by", ex.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
