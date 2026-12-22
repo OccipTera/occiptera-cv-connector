@@ -20,6 +20,7 @@ public static class Commands
         new StopCommand(),
         new LogsCommand(),
         new ConfigCommand(),
+        new CleanupLegacyCommand(),
     ];
 
     public static Command? Find(string name) => All.FirstOrDefault(c => c.Name == name);

@@ -78,6 +78,12 @@
       <Custom Action="InstallConnector" After="InstallFiles" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
+    <!-- After the whole install succeeded: remove the earlier install's data folder and revoke its credential (best effort, never on removal). A
+         commit-phase action runs only once everything else has been written, and Return="ignore" keeps a failure here from undoing the install. -->
+    <InstallExecuteSequence>
+      <Custom Action="CleanupLegacy" After="InstallConnector" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
     <!-- Removal. The same removal runs when an upgrade replaces the old version (UPGRADINGPRODUCTCODE is set): then only the service is
          taken out so its files can be replaced, and the new version registers it again; the credential and the data stay. On a real
          uninstall the unpair is best effort, the service goes, and the data folder is emptied except the logs. -->
@@ -99,6 +105,12 @@
                   Return="check"
                   Impersonate="no"
                   Execute="deferred" />
+    <CustomAction Id="CleanupLegacy"
+                  FileRef="CliExeFile"
+                  ExeCommand="cleanup-legacy"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="commit" />
     <CustomAction Id="UnpairBestEffort"
                   FileRef="CliExeFile"
                   ExeCommand="unpair --best-effort"
