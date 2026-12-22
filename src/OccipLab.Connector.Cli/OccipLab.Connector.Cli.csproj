@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>foundry-connector</AssemblyName>
+    <RootNamespace>OccipLab.Connector.Cli</RootNamespace>
+    <!-- The source-generated P/Invoke stubs (LibraryImport) need it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- The API address this build pairs with, set by build/publish.ps1 -ApiUrl (one build per environment). A build without it keeps the
+         placeholder, which pairing refuses, so a developer or CI build can never reach a made-up host. -->
+    <ConnectorApiUrl Condition="'$(ConnectorApiUrl)' == ''">https://api.cvfoundry.example</ConnectorApiUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ConnectorApiUrl</_Parameter1>
+      <_Parameter2>$(ConnectorApiUrl)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+    <ProjectReference Include="..\OccipLab.Connector.Platform\OccipLab.Connector.Platform.csproj" />
+    <ProjectReference Include="..\OccipLab.Connector.Runtime.Native\OccipLab.Connector.Runtime.Native.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Host\trusted-keys.json" LogicalName="trusted-keys.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OccipLab.Connector.Core.Tests" />
+  </ItemGroup>
+</Project>

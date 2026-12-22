@@ -1,0 +1,81 @@
+<Window x:Class="OccipLab.Connector.Tray.Windows.PairingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:OccipLab.Connector.Tray.Controls"
+        Style="{StaticResource ThemedWindow}"
+        Title="OccipLab Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0" Margin="28,24,28,22">
+      <TextBlock x:Name="HeadingText" Style="{StaticResource Heading1}" />
+
+      <!-- Entering the code, pairing, or a problem -->
+      <StackPanel x:Name="FormPanel">
+        <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,16"
+                   Text="In the web app, open Settings › My machines › Add a machine, and enter the code it shows." />
+
+        <Border x:Name="GpuChip" HorizontalAlignment="Left" CornerRadius="6" Padding="14,9" Background="{DynamicResource AccentSoft}">
+          <StackPanel Orientation="Horizontal" TextElement.Foreground="{DynamicResource AccentText}">
+            <ui:Glyph Kind="cpu" VerticalAlignment="Center" />
+            <TextBlock x:Name="GpuText" Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ProblemBand" Style="{StaticResource NoticeBandWarning}" Margin="0,16,0,0" Visibility="Collapsed">
+          <StackPanel Orientation="Horizontal" TextElement.Foreground="{DynamicResource Warning}">
+            <ui:Glyph Kind="talert" VerticalAlignment="Top" Margin="0,1,10,0" />
+            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" MaxWidth="440" FontWeight="SemiBold" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Margin="0,16,0,0">
+          <TextBlock x:Name="CodeLabel" Text="Pairing code" FontWeight="SemiBold" Margin="0,0,0,6" />
+          <TextBox x:Name="CodeBox" Style="{StaticResource InputBox}" FontFamily="{StaticResource MonoFont}" FontSize="19"
+                   MaxLength="12" CharacterCasing="Upper" AutomationProperties.Name="Pairing code" />
+          <StackPanel x:Name="CodeError" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed"
+                      TextElement.Foreground="{DynamicResource Danger}">
+            <ui:Glyph Kind="calert" Size="14" VerticalAlignment="Top" Margin="0,2,6,0" />
+            <TextBlock x:Name="CodeErrorText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="460" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Margin="0,16,0,0">
+          <TextBlock Text="Machine name" FontWeight="SemiBold" Margin="0,0,0,6" />
+          <TextBox x:Name="MachineBox" Style="{StaticResource InputBox}" MaxLength="60" AutomationProperties.Name="Machine name" />
+          <TextBlock Style="{StaticResource Muted}" FontSize="13" Margin="0,6,0,0"
+                     Text="How this computer appears in the web app. You can rename it there." />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Paired -->
+      <StackPanel x:Name="PairedPanel" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,10,0,6">
+        <Grid Width="64" Height="64" HorizontalAlignment="Center">
+          <Ellipse Fill="{DynamicResource SuccessSoft}" />
+          <ui:Glyph Kind="check" Size="32" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Success}" />
+        </Grid>
+        <TextBlock x:Name="PairedHeading" Style="{StaticResource Heading1}" TextAlignment="Center" Margin="0,14,0,6" />
+        <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="380"
+                   Text="This computer is ready to take jobs. Open OccipLab to start one on its GPU." />
+      </StackPanel>
+    </StackPanel>
+
+    <Border Grid.Row="1" Padding="20,14" Background="{DynamicResource Hover}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Border}">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Button x:Name="ChecksLink" Style="{StaticResource LinkButton}" Content="Run checks" HorizontalAlignment="Left" VerticalAlignment="Center"
+                AutomationProperties.Name="Run checks" />
+        <Button x:Name="SecondaryButton" Grid.Column="1" Height="34" MinWidth="96" Margin="0,0,10,0" Content="Cancel" IsCancel="True" />
+        <Button x:Name="PrimaryButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" Height="34" MinWidth="96" IsDefault="True" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

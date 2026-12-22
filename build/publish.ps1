@@ -5,14 +5,14 @@
 # What it does:
 #   1. publishes the CLI (foundry-connector.exe) and the tray (FoundryConnector.Tray.exe) as
 #      self-contained win-x64 single-file executables into build/win-x64/
-#   2. builds the MSI from installer/FoundryConnector.Installer into build/FoundryConnector-<version>.msi
+#   2. builds the MSI from installer/OccipLab.Connector.Installer into build/FoundryConnector-<version>.msi
 #   3. builds FoundryConnectorSetup.exe (the Burn bundle around that MSI, with the setup window) into build/FoundryConnectorSetup-<version>.exe
 #      through build/build-bundle.ps1, and prints the sizes of both files; -SkipBundle keeps the MSI-only build
 #
 # The plain zip of the executables is made by the CI job from the same build folder. Signing is a pipeline step and runs only when the
 # certificate secret exists: this script alone builds unsigned files. A pipeline that signs calls it with -SkipBundle, signs the MSI
 # (build/sign.ps1), and then runs build/build-bundle.ps1, because the bundle must be built from the signed MSI. build/build-bundle.ps1 itself
-# signs the Burn engine and the setup.exe when FOUNDRY_SIGN_PFX names a certificate.
+# signs the Burn engine and the setup.exe when OCCIPLAB_SIGN_PFX names a certificate.
 
 param(
     [string]$Version = "0.1.0",
@@ -46,7 +46,7 @@ $winX64 = Join-Path $build "win-x64"
 New-Item -ItemType Directory -Force -Path $winX64 | Out-Null
 
 Write-Host "Publishing the CLI (win-x64, self-contained, single file)..."
-dotnet publish (Join-Path $repo "src/FoundryConnector.Cli") `
+dotnet publish (Join-Path $repo "src/OccipLab.Connector.Cli") `
     -c $Configuration -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:Version=$Version -p:ConnectorApiUrl=$ApiUrl `
     -o $winX64
@@ -59,19 +59,19 @@ if (-not $exeText.Contains($ApiUrl)) { throw "the built foundry-connector.exe do
 Write-Host "The program carries the API address $ApiUrl"
 
 Write-Host "Publishing the tray (win-x64, self-contained, single file)..."
-dotnet publish (Join-Path $repo "src/FoundryConnector.Tray") `
+dotnet publish (Join-Path $repo "src/OccipLab.Connector.Tray") `
     -c $Configuration -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:Version=$Version -p:ConnectorApiUrl=$ApiUrl `
     -o $winX64
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the tray failed" }
 
 Write-Host "Building the MSI..."
-dotnet build (Join-Path $repo "installer/FoundryConnector.Installer") `
+dotnet build (Join-Path $repo "installer/OccipLab.Connector.Installer") `
     -c $Configuration -p:Version=$Version
 if ($LASTEXITCODE -ne 0) { throw "the MSI build failed" }
 
 $msi = Join-Path $build "FoundryConnector-$Version.msi"
-$built = Join-Path (Join-Path $repo "installer/FoundryConnector.Installer/bin/$Configuration") "FoundryConnector.Installer.msi"
+$built = Join-Path (Join-Path $repo "installer/OccipLab.Connector.Installer/bin/$Configuration") "FoundryConnector.Installer.msi"
 if (-not (Test-Path $built)) { throw "the MSI was not produced at $built" }
 Copy-Item $built $msi -Force
 

@@ -43,18 +43,18 @@ jobs:
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           if ($env:HAS_SIGNING_CERT -ne "true") {
             Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSI is built and tested unsigned."
             exit 0
           }
-          $env:FOUNDRY_SIGN_PFX = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
-          [IO.File]::WriteAllBytes($env:FOUNDRY_SIGN_PFX, [Convert]::FromBase64String($env:CERT_B64))
+          $env:OCCIPLAB_SIGN_PFX = Join-Path $env:RUNNER_TEMP "occiplab-connector.pfx"
+          [IO.File]::WriteAllBytes($env:OCCIPLAB_SIGN_PFX, [Convert]::FromBase64String($env:CERT_B64))
           try {
             ./build/sign.ps1 -Path "build/FoundryConnector-0.1.0.msi"
           } finally {
-            Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue
+            Remove-Item $env:OCCIPLAB_SIGN_PFX -ErrorAction SilentlyContinue
           }
 
       - name: Install the previous build, then upgrade to the current one
@@ -154,23 +154,23 @@ jobs:
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           if ($env:HAS_SIGNING_CERT -ne "true") {
             Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSIs and the setup.exe are built and tested unsigned."
             exit 0
           }
-          # The certificate stays on the runner's temp disk for the next steps (build/build-bundle.ps1 finds it by FOUNDRY_SIGN_PFX); the last step deletes it.
-          $pfx = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          # The certificate stays on the runner's temp disk for the next steps (build/build-bundle.ps1 finds it by OCCIPLAB_SIGN_PFX); the last step deletes it.
+          $pfx = Join-Path $env:RUNNER_TEMP "occiplab-connector.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
-          "FOUNDRY_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
-          $env:FOUNDRY_SIGN_PFX = $pfx
+          "OCCIPLAB_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          $env:OCCIPLAB_SIGN_PFX = $pfx
           ./build/sign.ps1 -Path "build/FoundryConnector-0.0.1.msi", "build/FoundryConnector-0.1.0.msi"
 
       - name: Build the setup.exe files (the Burn engine and the setup.exe are signed here when there is a certificate)
         shell: pwsh
         env:
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           ./build/build-bundle.ps1 -Version 0.0.1 -MsiPath build/FoundryConnector-0.0.1.msi
           ./build/build-bundle.ps1 -Version 0.1.0 -MsiPath build/FoundryConnector-0.1.0.msi
@@ -196,7 +196,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if ($env:FOUNDRY_SIGN_PFX) { Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue }
+          if ($env:OCCIPLAB_SIGN_PFX) { Remove-Item $env:OCCIPLAB_SIGN_PFX -ErrorAction SilentlyContinue }
 
       - name: Upload the setup.exe
         uses: actions/upload-artifact@v4
