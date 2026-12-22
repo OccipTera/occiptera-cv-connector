@@ -7,9 +7,9 @@
 # silently leaving a file unsigned.
 #
 # The certificate comes from the environment, never from an argument (no secret on a command line that is echoed):
-#   FOUNDRY_SIGN_PFX            path of the .pfx file (the workflow writes it to the runner's temp folder and deletes it afterwards)
-#   FOUNDRY_SIGN_PFX_PASSWORD   its password (from the secret WINDOWS_CODE_SIGNING_CERT_PASSWORD)
-#   FOUNDRY_SIGN_TIMESTAMP      optional; the timestamp server, http://timestamp.digicert.com by default
+#   OCCIPLAB_SIGN_PFX            path of the .pfx file (the workflow writes it to the runner's temp folder and deletes it afterwards)
+#   OCCIPLAB_SIGN_PFX_PASSWORD   its password (from the secret WINDOWS_CODE_SIGNING_CERT_PASSWORD)
+#   OCCIPLAB_SIGN_TIMESTAMP      optional; the timestamp server, http://timestamp.digicert.com by default
 
 param(
     [Parameter(Mandatory = $true)]
@@ -22,9 +22,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$pfx = $env:FOUNDRY_SIGN_PFX
-if (-not $VerifyOnly -and (-not $pfx -or -not (Test-Path -LiteralPath $pfx))) { throw "no signing certificate: FOUNDRY_SIGN_PFX is not set or the file does not exist" }
-$timestamp = if ($env:FOUNDRY_SIGN_TIMESTAMP) { $env:FOUNDRY_SIGN_TIMESTAMP } else { "http://timestamp.digicert.com" }
+$pfx = $env:OCCIPLAB_SIGN_PFX
+if (-not $VerifyOnly -and (-not $pfx -or -not (Test-Path -LiteralPath $pfx))) { throw "no signing certificate: OCCIPLAB_SIGN_PFX is not set or the file does not exist" }
+$timestamp = if ($env:OCCIPLAB_SIGN_TIMESTAMP) { $env:OCCIPLAB_SIGN_TIMESTAMP } else { "http://timestamp.digicert.com" }
 
 # signtool is part of the Windows SDK; it is not always on the PATH.
 $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
@@ -44,7 +44,7 @@ if ($VerifyOnly) {
 }
 
 $importArgs = @{ FilePath = $pfx; CertStoreLocation = "Cert:\CurrentUser\My" }
-if ($env:FOUNDRY_SIGN_PFX_PASSWORD) { $importArgs.Password = ConvertTo-SecureString $env:FOUNDRY_SIGN_PFX_PASSWORD -AsPlainText -Force }
+if ($env:OCCIPLAB_SIGN_PFX_PASSWORD) { $importArgs.Password = ConvertTo-SecureString $env:OCCIPLAB_SIGN_PFX_PASSWORD -AsPlainText -Force }
 $thumbprint = (Import-PfxCertificate @importArgs).Thumbprint
 
 foreach ($file in $Path) {

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Pinned to the name before the rename: pack URIs, the installer and the files on disk use it. -->
+    <AssemblyName>FoundryConnector.Presentation</AssemblyName>
+    <RootNamespace>OccipLab.Connector.Presentation</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+  </ItemGroup>
+</Project>

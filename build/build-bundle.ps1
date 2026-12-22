@@ -5,7 +5,7 @@
 # build/publish.ps1 calls this after it builds the MSI; the workflows call it themselves when they sign the MSI first, because the bundle
 # records the MSI's hash: the MSI is signed, then the bundle is built from the signed file.
 #
-# Signing happens only when a certificate is present (FOUNDRY_SIGN_PFX names an existing .pfx, see build/sign.ps1). Without one the setup.exe is
+# Signing happens only when a certificate is present (OCCIPLAB_SIGN_PFX names an existing .pfx, see build/sign.ps1). Without one the setup.exe is
 # built unsigned and this script says so. With one, the WiX SDK detaches the Burn engine, signs it, reattaches it, and the bundle is signed too;
 # both signatures are timestamped and checked with signtool verify /pa.
 #
@@ -28,19 +28,19 @@ $msi = (Resolve-Path -LiteralPath $MsiPath).Path
 Set-Location $repo
 $setupDir = (Join-Path $build "setup").Replace("\", "/") + "/"
 
-$sign = [bool]($env:FOUNDRY_SIGN_PFX -and (Test-Path -LiteralPath $env:FOUNDRY_SIGN_PFX))
+$sign = [bool]($env:OCCIPLAB_SIGN_PFX -and (Test-Path -LiteralPath $env:OCCIPLAB_SIGN_PFX))
 if ($sign) { Write-Host "A signing certificate is present: the Burn engine and the setup.exe will be signed." }
-else { Write-Host "UNSIGNED: no signing certificate (FOUNDRY_SIGN_PFX): FoundryConnectorSetup.exe is built unsigned." }
+else { Write-Host "UNSIGNED: no signing certificate (OCCIPLAB_SIGN_PFX): FoundryConnectorSetup.exe is built unsigned." }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $build "setup") | Out-Null
 
 Write-Host "Building the setup.exe (bootstrapper application and bundle)..."
 $msbuildArgs = @("-c", $Configuration, "-p:Version=$Version", "-p:MsiPath=$msi", "-p:BootstrapperAppDir=$setupDir")
 if ($sign) { $msbuildArgs += "-p:SignOutput=true" }
-dotnet build (Join-Path $repo "installer/FoundryConnector.Bundle") @msbuildArgs
+dotnet build (Join-Path $repo "installer/OccipLab.Connector.Bundle") @msbuildArgs
 if ($LASTEXITCODE -ne 0) { throw "the setup.exe build failed" }
 
-$built = Join-Path (Join-Path $repo "installer/FoundryConnector.Bundle/bin/$Configuration") "FoundryConnectorSetup.exe"
+$built = Join-Path (Join-Path $repo "installer/OccipLab.Connector.Bundle/bin/$Configuration") "FoundryConnectorSetup.exe"
 if (-not (Test-Path $built)) { throw "the setup.exe was not produced at $built" }
 $setup = Join-Path $build "FoundryConnectorSetup-$Version.exe"
 Copy-Item $built $setup -Force
