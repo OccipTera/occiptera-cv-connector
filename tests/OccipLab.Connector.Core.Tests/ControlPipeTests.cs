@@ -101,7 +101,7 @@ public class ControlPipeTests
         public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken)
         {
             Calls.Add("logs");
-            return Task.FromResult(@"C:\ProgramData\FoundryConnector\logs");
+            return Task.FromResult(@"C:\ProgramData\OccipLabConnector\logs");
         }
 
         public Task ShutdownAsync(CancellationToken cancellationToken)
@@ -372,7 +372,7 @@ public class ControlPipeTests
             return;
         }
 
-        var name = "FoundryConnectorTest" + Guid.NewGuid().ToString("N")[..8];
+        var name = "OccipLabConnectorTest" + Guid.NewGuid().ToString("N")[..8];
         var control = new FakeControl(paired: true);
         var server = new NamedPipeControlServer(name, new ControlDispatcher(control), new FixedCaller(CallerKind.Interactive));
         using var stop = new CancellationTokenSource();
@@ -394,7 +394,7 @@ public class ControlPipeTests
             return;
         }
 
-        var name = "FoundryConnectorTest" + Guid.NewGuid().ToString("N")[..8];
+        var name = "OccipLabConnectorTest" + Guid.NewGuid().ToString("N")[..8];
         var server = new NamedPipeControlServer(name, new ControlDispatcher(new FakeControl()), new FixedCaller(CallerKind.Interactive));
         using var stop = new CancellationTokenSource();
         var running = server.RunAsync(stop.Token);

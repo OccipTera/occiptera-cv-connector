@@ -169,7 +169,7 @@ public sealed class WindowsSmokeTests
         next = new ElevatedResult(ElevatedOutcome.Cancelled);
         Pump(window.StartServiceAsync());
         Assert.Equal("Starting the service was cancelled. Nothing changed.", window.Problem);
-        Assert.Equal("start FoundryConnector", starts[^1].Arguments);
+        Assert.Equal("start OccipLabConnector", starts[^1].Arguments);
         next = new ElevatedResult(ElevatedOutcome.Failed, 5);
         Pump(window.StartServiceAsync());
         Assert.Contains("Starting the service did not finish (code 5)", window.Problem, StringComparison.Ordinal);

@@ -22,7 +22,7 @@ public sealed class ElevatedLaunchTests
         var start = SafeLaunch.StartServiceStart(@"C:\Windows\System32");
 
         Assert.Equal(@"C:\Windows\System32\sc.exe", start.FileName);
-        Assert.Equal("start FoundryConnector", start.Arguments);
+        Assert.Equal("start OccipLabConnector", start.Arguments);
     }
 
     [Fact]

@@ -21,17 +21,18 @@ public sealed class ContractNamesTests
     [Fact]
     public void The_service_and_its_account_keep_their_names()
     {
-        Assert.Equal("FoundryConnector", ScCommands.ServiceName);
+        Assert.Equal("OccipLabConnector", ScCommands.ServiceName);
         Assert.Equal("NT SERVICE\\" + ScCommands.ServiceName, ScCommands.Account);
     }
 
     [Fact]
     public void The_pipe_names_are_the_same_in_the_client_and_the_server()
     {
-        Assert.Equal("FoundryConnector", Defaults.PipeName);
+        Assert.Equal(ScCommands.ServiceName, Defaults.PipeName);
         if (OperatingSystem.IsWindows())
         {
             Assert.Equal(Defaults.PipeName, NamedPipeControlServer.DefaultName);
+            Assert.Equal(ScCommands.ServiceName, NamedPipeControlServer.DefaultName);
         }
     }
 
@@ -52,7 +53,7 @@ public sealed class ContractNamesTests
             return;
         }
 
-        Assert.Equal(@"C:\ProgramData\FoundryConnector", ConnectorPaths.ForThisMachine(@"C:\ProgramData").Data);
+        Assert.Equal(@"C:\ProgramData\OccipLabConnector", ConnectorPaths.ForThisMachine(@"C:\ProgramData").Data);
     }
 
     [Fact]

@@ -19,10 +19,10 @@ public sealed class ServiceInstallException(string message) : Exception(message)
 /// <summary>The exact <c>sc.exe</c> commands, as argument lists, so what the installer does can be read and tested without touching the machine.</summary>
 public static class ScCommands
 {
-    public const string ServiceName = "FoundryConnector";
+    public const string ServiceName = "OccipLabConnector";
 
     /// <summary>The virtual service account: not LocalSystem, not an administrator (04 section 5).</summary>
-    public const string Account = "NT SERVICE\\FoundryConnector";
+    public const string Account = "NT SERVICE\\" + ServiceName;
 
     /// <summary>The commands that register the service, in order. The program is started as <c>run --service</c>.</summary>
     public static IReadOnlyList<string[]> Install(string executablePath)

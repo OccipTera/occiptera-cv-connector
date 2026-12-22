@@ -159,7 +159,7 @@ public sealed class ThemeServiceTests : IDisposable
     [Fact]
     public void The_file_holds_one_word_and_nothing_else()
     {
-        var path = Path.Combine(_folder, "FoundryConnector", FileThemeStore.FileName);
+        var path = Path.Combine(_folder, "OccipLabConnector", FileThemeStore.FileName);
         var store = new FileThemeStore(path);
 
         store.Save(ThemePreference.Dark);

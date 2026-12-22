@@ -21,7 +21,7 @@ internal static class SetupLaunches
 {
     public const string TrayFileName = "FoundryConnector.Tray.exe";
     public const string PairArgument = "--pair";
-    public const string ServiceName = "FoundryConnector";
+    public const string ServiceName = "OccipLabConnector";
 
     /// <summary>The "service is already running" answer of the service control manager: as good as started.</summary>
     public const int ServiceAlreadyRunning = 1056;

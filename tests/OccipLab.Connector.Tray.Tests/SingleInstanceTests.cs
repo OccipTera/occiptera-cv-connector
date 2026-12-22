@@ -12,8 +12,8 @@ public sealed class SingleInstanceTests
     [Fact]
     public void The_default_names_are_per_user_and_as_designed()
     {
-        Assert.Equal(@"Local\FoundryConnector.Tray", SingleInstance.DefaultMutexName);
-        Assert.Equal(@"Local\FoundryConnector.Tray.Show", SingleInstance.DefaultShowEventName);
+        Assert.Equal(@"Local\OccipLabConnector.Tray", SingleInstance.DefaultMutexName);
+        Assert.Equal(@"Local\OccipLabConnector.Tray.Show", SingleInstance.DefaultShowEventName);
     }
 
     [Fact]
@@ -135,6 +135,6 @@ public sealed class SingleInstanceTests
     [Fact]
     public void The_default_pair_event_is_per_user()
     {
-        Assert.Equal(@"Local\FoundryConnector.Tray.Pair", SingleInstance.DefaultPairEventName);
+        Assert.Equal(@"Local\OccipLabConnector.Tray.Pair", SingleInstance.DefaultPairEventName);
     }
 }

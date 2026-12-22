@@ -31,7 +31,7 @@ public sealed record ElevatedResult(ElevatedOutcome Outcome, int ExitCode = 0);
 public static class SafeLaunch
 {
     /// <summary>The name of the Windows service the installer registers.</summary>
-    public const string ServiceName = "FoundryConnector";
+    public const string ServiceName = "OccipLabConnector";
 
     /// <summary>The Windows error for "the operation was cancelled by the user" (the administrator prompt was refused).</summary>
     private const int CancelledByUser = 1223;

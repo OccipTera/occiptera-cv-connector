@@ -27,7 +27,7 @@ public interface IThemeStore
 }
 
 /// <summary>
-/// The choice in <c>%LOCALAPPDATA%\FoundryConnector\window.json</c>, one word: <c>{"theme":"system"}</c> (design 25 section 3). Per user, because the
+/// The choice in <c>%LOCALAPPDATA%\OccipLabConnector\window.json</c>, one word: <c>{"theme":"system"}</c> (design 25 section 3). Per user, because the
 /// service's own config is per machine and the tray reads none of it. A missing, broken, oversized or unknown file is System; a write that
 /// fails is not an error of the tray (the choice then lasts until the tray ends).
 /// </summary>
@@ -45,7 +45,7 @@ public sealed class FileThemeStore : IThemeStore
     }
 
     public static string DefaultPath() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FoundryConnector", FileName);
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OccipLabConnector", FileName);
 
     public ThemePreference Load()
     {

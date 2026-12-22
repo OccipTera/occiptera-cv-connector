@@ -13,7 +13,7 @@ namespace OccipLab.Connector.Setup.Tests;
 public sealed class SetupPageViewTests
 {
     private const string Folder = @"C:\Program Files\Foundry Connector";
-    private const string Log = @"C:\ProgramData\FoundryConnector\logs\setup.log";
+    private const string Log = @"C:\ProgramData\OccipLabConnector\logs\setup.log";
 
     private static SetupViewModel Start(string? installed, string thisVersion, bool newer = false)
     {

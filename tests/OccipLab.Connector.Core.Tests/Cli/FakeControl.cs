@@ -87,7 +87,7 @@ public sealed class FakeControl : IConnectorControl
     public Task<string> GetLogsFolderAsync(CancellationToken cancellationToken)
     {
         Calls.Add("logs");
-        return Task.FromResult(@"C:\ProgramData\FoundryConnector\logs");
+        return Task.FromResult(@"C:\ProgramData\OccipLabConnector\logs");
     }
 
     public Task ShutdownAsync(CancellationToken cancellationToken)
