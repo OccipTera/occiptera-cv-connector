@@ -2,6 +2,9 @@
 # Each entry names a file and a token and says why it stays and when it goes. The owner reviews every change to this file.
 
 
+# every old name the program still needs for the clean-up of the earlier install, kept in this one file
+^src/OccipLab\.Connector\.Platform/Legacy/LegacyInstall\.cs:[0-9]+:.*[Ff]oundry
+
 # the sandbox capability cvfoundryTrainingRunner, kept for good (its SID derives from the name)
 ^src/OccipLab\.Connector\.Platform/Paths/RunnerCapability\.cs:[0-9]+:.*cvfoundryTrainingRunner
 ^tests/OccipLab\.Connector\.Core\.Tests/ContractNamesTests\.cs:[0-9]+:.*cvfoundryTrainingRunner

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OccipLab.Connector.Api;
 using OccipLab.Connector.Config;
+using OccipLab.Connector.Cli.Legacy;
 using OccipLab.Connector.Doctor;
 using OccipLab.Connector.Gpu;
 using OccipLab.Connector.Http;
@@ -91,6 +92,10 @@ public sealed class DoctorCommand : Command
             if (OperatingSystem.IsWindows())
             {
                 context.Write(RunnerSandboxProbe.Describe(RunnerSandboxProbe.IsAvailable()));
+                if (LegacyLeftover.Describe() is { } leftover)
+                {
+                    context.Write(leftover);
+                }
             }
         }
 
