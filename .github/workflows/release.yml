@@ -127,13 +127,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download FoundryConnectorSetup.exe to install it. FoundryConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i FoundryConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
+          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download FoundryConnectorSetup.exe to install it. FoundryConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i FoundryConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
           if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (FoundryConnectorSetup.exe and FoundryConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
           $files = @(Get-ChildItem out -File | ForEach-Object FullName)
           $ghArgs = @("${{ github.ref_name }}") + $files + @(
             "--repo", "OccipTera/occiptera-cv-connector-releases",
             "--draft",
-            "--title", "Foundry Connector ${{ steps.version.outputs.version }} ($env:TARGET)",
+            "--title", "OccipLab Connector ${{ steps.version.outputs.version }} ($env:TARGET)",
             "--notes", $notes
           )
           # A development build is marked pre-release, so it is never shown as the latest release.
