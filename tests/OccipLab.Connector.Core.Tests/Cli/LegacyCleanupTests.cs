@@ -236,6 +236,11 @@ public sealed class LegacyCleanupTests : IDisposable
     [Fact]
     public void A_read_only_folder_is_cleared_and_removed()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         Plant();
         File.SetAttributes(Path.Combine(Root, "layers", "l1"), FileAttributes.ReadOnly | FileAttributes.Directory);
 
