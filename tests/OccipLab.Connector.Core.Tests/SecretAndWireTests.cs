@@ -14,8 +14,8 @@ public class SecretAndWireTests
       "runtime": { "type": "bundle", "role": "tracking", "version": "1.0.0", "manifestSha256": "abc", "bundleKey": "bundle-key-value" },
       "gpuUuids": ["GPU-5f1c"],
       "limits": { "maxRuntimeMinutes": 240, "ramMb": 8000, "scratchGb": 20 },
-      "env": { "WORKER_MODE": "assigned", "WORKER_API_URL": "https://api.example.com", "FOUNDRY_JOB_ID": "1001",
-               "FOUNDRY_ATTEMPT_ID": "01J0000000000000000000ABCD", "FOUNDRY_KIND": "tracking.run", "FOUNDRY_WORKER_ID": "connector:AG1" },
+      "env": { "WORKER_MODE": "assigned", "WORKER_API_URL": "https://api.example.com", "OCCIPLAB_JOB_ID": "1001",
+               "OCCIPLAB_ATTEMPT_ID": "01J0000000000000000000ABCD", "OCCIPLAB_KIND": "tracking.run", "OCCIPLAB_WORKER_ID": "connector:AG1" },
       "runToken": "run-token-value", "scratchGb": 20, "cancelGraceSeconds": 60
     }
     """;
@@ -47,7 +47,7 @@ public class SecretAndWireTests
         Assert.Equal(["GPU-5f1c"], assignment.GpuUuids);
         Assert.Equal(8000, assignment.Limits.RamMb);
         Assert.Equal(60, assignment.CancelGraceSeconds);
-        Assert.Equal("connector:AG1", assignment.Env["FOUNDRY_WORKER_ID"]);
+        Assert.Equal("connector:AG1", assignment.Env["OCCIPLAB_WORKER_ID"]);
         Assert.Equal("run-token-value", assignment.RunToken.Reveal());
         Assert.Equal("bundle-key-value", assignment.Runtime.BundleKey.Reveal());
 

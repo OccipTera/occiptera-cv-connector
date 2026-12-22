@@ -15,16 +15,6 @@
 ^src/OccipLab\.Connector\.Cli/OccipLab\.Connector\.Cli\.csproj:[0-9]+:.*api\.cvfoundry\.example
 ^tests/OccipLab\.Connector\.Core\.Tests/Cli/PairCommandTests\.cs:[0-9]+:.*api\.cvfoundry\.example
 
-# the run environment names, renamed to OCCIPLAB_* in phase B
-^src/OccipLab\.Connector\.Core/Security/AssignmentValidator\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^src/OccipLab\.Connector\.Runtime\.Native/WorkerLauncher\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/AssignmentValidatorTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/ControlAdapterRuntimeTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/ControlAdapterWindowTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/Loop/WorkLoopTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/ProcessSandboxTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/SecretAndWireTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
-^tests/OccipLab\.Connector\.Core\.Tests/WorkerLauncherTests\.cs:[0-9]+:.*FOUNDRY_[A-Z_]*
 
 # the connector command and executable name foundry-connector, renamed in phase C
 ^\.github/workflows/installer\.yml:[0-9]+:.*foundry-connector

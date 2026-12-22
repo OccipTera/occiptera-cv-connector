@@ -55,8 +55,8 @@ public class WorkLoopTests : IDisposable
             Env: new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1001", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000ABCD",
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1001", ["OCCIPLAB_ATTEMPT_ID"] = "01J0000000000000000000ABCD",
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
             RunToken: new Secret(RunToken), ScratchGb: 20, CancelGraceSeconds: 60);
         return change is null ? assignment : change(assignment);
@@ -69,8 +69,8 @@ public class WorkLoopTests : IDisposable
             Env = new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1002", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000CDEF",
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1002", ["OCCIPLAB_ATTEMPT_ID"] = "01J0000000000000000000CDEF",
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
         });
 
@@ -712,8 +712,8 @@ public class WorkLoopTests : IDisposable
             Env = new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1003", ["OCCIPLAB_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
         }));
         var done = RunLoop();
@@ -747,8 +747,8 @@ public class WorkLoopTests : IDisposable
             Env = new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1003", ["OCCIPLAB_ATTEMPT_ID"] = "01J0000000000000000000FGHI",
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
         }));
         var done = RunLoop();
@@ -958,8 +958,8 @@ public class WorkLoopTests : IDisposable
             Env = new Dictionary<string, string>
             {
                 ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com",
-                ["FOUNDRY_JOB_ID"] = "1003", ["FOUNDRY_ATTEMPT_ID"] = SecondAttempt,
-                ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["OCCIPLAB_JOB_ID"] = "1003", ["OCCIPLAB_ATTEMPT_ID"] = SecondAttempt,
+                ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
         });
 

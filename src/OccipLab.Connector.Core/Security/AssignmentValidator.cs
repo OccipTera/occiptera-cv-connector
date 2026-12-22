@@ -36,7 +36,7 @@ public sealed partial class AssignmentValidator : IAssignmentValidator
     /// <summary>The only names the server may send in <c>env</c>. The same list for every workload; a new workload never adds one (04 section 4).</summary>
     public static readonly IReadOnlySet<string> EnvAllowlist = new HashSet<string>(StringComparer.Ordinal)
     {
-        "WORKER_MODE", "WORKER_API_URL", "FOUNDRY_JOB_ID", "FOUNDRY_ATTEMPT_ID", "FOUNDRY_KIND", "FOUNDRY_WORKER_ID",
+        "WORKER_MODE", "WORKER_API_URL", "OCCIPLAB_JOB_ID", "OCCIPLAB_ATTEMPT_ID", "OCCIPLAB_KIND", "OCCIPLAB_WORKER_ID",
     };
 
     private const int MaxEnvValueLength = 2048;
@@ -164,13 +164,13 @@ public sealed partial class AssignmentValidator : IAssignmentValidator
         }
 
         // The environment must describe this assignment and no other.
-        if (!Matches(env, "FOUNDRY_JOB_ID", assignment.JobId) || !Matches(env, "FOUNDRY_ATTEMPT_ID", assignment.AttemptId)
-            || !Matches(env, "FOUNDRY_KIND", assignment.Kind))
+        if (!Matches(env, "OCCIPLAB_JOB_ID", assignment.JobId) || !Matches(env, "OCCIPLAB_ATTEMPT_ID", assignment.AttemptId)
+            || !Matches(env, "OCCIPLAB_KIND", assignment.Kind))
         {
             return ValidationResult.Refuse(ReleaseReasons.RuntimeUnavailable, "the environment does not match the assignment");
         }
 
-        if (!env.TryGetValue("FOUNDRY_WORKER_ID", out var worker) || !worker.StartsWith("connector:", StringComparison.Ordinal))
+        if (!env.TryGetValue("OCCIPLAB_WORKER_ID", out var worker) || !worker.StartsWith("connector:", StringComparison.Ordinal))
         {
             return ValidationResult.Refuse(ReleaseReasons.RuntimeUnavailable, "the worker id is not a connector id");
         }

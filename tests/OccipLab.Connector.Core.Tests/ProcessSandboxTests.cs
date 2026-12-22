@@ -45,13 +45,13 @@ public class ProcessSandboxTests
     [Fact]
     public async Task The_worker_gets_the_token_on_stdin_and_only_the_environment_it_was_given()
     {
-        var spec = Spec(EchoStdinAndEnvironment(), new Dictionary<string, string> { ["FOUNDRY_KIND"] = "tracking.run" }, stdin: "plain-token-line");
+        var spec = Spec(EchoStdinAndEnvironment(), new Dictionary<string, string> { ["OCCIPLAB_KIND"] = "tracking.run" }, stdin: "plain-token-line");
         // Something that would normally be inherited from this process:
         Environment.SetEnvironmentVariable("FC_TEST_INHERITED", "should-not-reach-the-child");
         await using var process = new ProcessSandbox().Start(spec);
         var exit = await process.WaitAsync(CancellationToken.None);
         // The tail is redacted, but a plain test string is not a token shape, so it shows what the child saw.
-        Assert.Contains("FOUNDRY_KIND=tracking.run", exit.OutputTail, StringComparison.Ordinal);
+        Assert.Contains("OCCIPLAB_KIND=tracking.run", exit.OutputTail, StringComparison.Ordinal);
         Assert.Contains("plain-token-line", exit.OutputTail, StringComparison.Ordinal); // it arrived on stdin ...
         Assert.DoesNotContain("FC_TEST_INHERITED", exit.OutputTail, StringComparison.Ordinal); // ... and nothing was inherited
         Assert.DoesNotContain(OperatingSystem.IsWindows() ? "USERPROFILE=" : "HOME=", exit.OutputTail, StringComparison.Ordinal);

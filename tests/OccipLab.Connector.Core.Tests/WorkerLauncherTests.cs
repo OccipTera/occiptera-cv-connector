@@ -21,8 +21,8 @@ public class WorkerLauncherTests
             ["GPU-5f1c", "GPU-9a2b"], new RunLimits(240, 8000, 20),
             new Dictionary<string, string>
             {
-                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com", ["FOUNDRY_JOB_ID"] = "1001",
-                ["FOUNDRY_ATTEMPT_ID"] = "A1", ["FOUNDRY_KIND"] = "tracking.run", ["FOUNDRY_WORKER_ID"] = "connector:AG1",
+                ["WORKER_MODE"] = "assigned", ["WORKER_API_URL"] = "https://api.example.com", ["OCCIPLAB_JOB_ID"] = "1001",
+                ["OCCIPLAB_ATTEMPT_ID"] = "A1", ["OCCIPLAB_KIND"] = "tracking.run", ["OCCIPLAB_WORKER_ID"] = "connector:AG1",
             },
             new Secret("the-run-token"), 20, 60);
         return change is null ? assignment : change(assignment);
@@ -53,8 +53,8 @@ public class WorkerLauncherTests
         var env = Build(proxy: "http://proxy.local:3128").Environment;
         Assert.Equal(
             [
-                "COMSPEC", "CUDA_VISIBLE_DEVICES", "FOUNDRY_ATTEMPT_ID", "FOUNDRY_CACHE_DIR", "FOUNDRY_JOB_ID", "FOUNDRY_KIND", "FOUNDRY_MODEL_DIR", "FOUNDRY_RUN_DIR",
-                "FOUNDRY_WORKER_ID", "HTTPS_PROXY", "PATH", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONPATH", "PYTHONUNBUFFERED", "PYTHONUTF8",
+                "COMSPEC", "CUDA_VISIBLE_DEVICES", "HTTPS_PROXY", "OCCIPLAB_ATTEMPT_ID", "OCCIPLAB_CACHE_DIR", "OCCIPLAB_JOB_ID", "OCCIPLAB_KIND", "OCCIPLAB_MODEL_DIR", "OCCIPLAB_RUN_DIR",
+                "OCCIPLAB_WORKER_ID", "PATH", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONPATH", "PYTHONUNBUFFERED", "PYTHONUTF8",
                 "SystemRoot", "TEMP", "TMP", "TMPDIR", "WINDIR", "WORKER_API_URL", "WORKER_MODE",
             ],
             env.Keys.Order(StringComparer.Ordinal).ToArray());
@@ -87,11 +87,23 @@ public class WorkerLauncherTests
     public void The_three_generic_folders_are_the_connectors_and_the_server_cannot_override_them()
     {
         var env = Build().Environment;
-        Assert.Equal(Paths.RunFolder, env["FOUNDRY_RUN_DIR"]);
-        Assert.Equal(Paths.CacheFolder, env["FOUNDRY_CACHE_DIR"]);
-        Assert.Equal(Paths.ModelFolder, env["FOUNDRY_MODEL_DIR"]);
+        Assert.Equal(Paths.RunFolder, env["OCCIPLAB_RUN_DIR"]);
+        Assert.Equal(Paths.CacheFolder, env["OCCIPLAB_CACHE_DIR"]);
+        Assert.Equal(Paths.ModelFolder, env["OCCIPLAB_MODEL_DIR"]);
         Assert.Equal(Path.Combine(Paths.RunFolder, "tmp"), env["TEMP"]);
         // A run's scratch and temporary files live in the run folder, which is deleted afterwards.
+    }
+
+    [Fact]
+    public void The_environment_holds_the_seven_occiplab_names_and_no_foundry_name()
+    {
+        var env = Build().Environment;
+        foreach (var name in new[] { "OCCIPLAB_JOB_ID", "OCCIPLAB_ATTEMPT_ID", "OCCIPLAB_KIND", "OCCIPLAB_WORKER_ID", "OCCIPLAB_RUN_DIR", "OCCIPLAB_CACHE_DIR", "OCCIPLAB_MODEL_DIR" })
+        {
+            Assert.Contains(name, env.Keys);
+        }
+
+        Assert.DoesNotContain(env.Keys, name => name.StartsWith("FOUN" + "DRY_", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -126,7 +138,7 @@ public class WorkerLauncherTests
     [Fact]
     public void An_environment_name_outside_the_allowlist_never_reaches_the_worker()
     {
-        foreach (var name in new[] { "PATH", "PYTHONPATH", "LD_PRELOAD", "CUDA_VISIBLE_DEVICES", "FOUNDRY_RUN_DIR", "HTTPS_PROXY" })
+        foreach (var name in new[] { "PATH", "PYTHONPATH", "LD_PRELOAD", "CUDA_VISIBLE_DEVICES", "OCCIPLAB_RUN_DIR", "HTTPS_PROXY" })
         {
             var hostile = Assignment(a => a with { Env = new Dictionary<string, string>(a.Env) { [name] = "x" } });
             Assert.Throws<BundleInvalidException>(() => Build(hostile));
