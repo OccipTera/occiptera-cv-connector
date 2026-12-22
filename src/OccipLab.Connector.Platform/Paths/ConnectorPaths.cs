@@ -3,7 +3,7 @@ using OccipLab.Connector.Platform;
 namespace OccipLab.Connector.Paths;
 
 /// <summary>
-/// The folders the connector uses (04 section 5): Windows keeps everything under <c>%ProgramData%\FoundryConnector</c>; Linux splits state, configuration and logs
+/// The folders the connector uses (04 section 5): Windows keeps everything under <c>%ProgramData%\OccipLabConnector</c>; Linux splits state, configuration and logs
 /// the usual way. A role name becomes a folder name, so it is checked to be one.
 /// </summary>
 public sealed class ConnectorPaths : IPaths
@@ -41,11 +41,11 @@ public sealed class ConnectorPaths : IPaths
     {
         if (OperatingSystem.IsWindows())
         {
-            var root = Path.Combine(programData ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FoundryConnector");
+            var root = Path.Combine(programData ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OccipLabConnector");
             return new ConnectorPaths(root, Path.Combine(root, "config"), Path.Combine(root, "logs"));
         }
 
-        return new ConnectorPaths("/var/lib/foundry-connector", "/etc/foundry-connector", "/var/log/foundry-connector");
+        return new ConnectorPaths("/var/lib/occiplab-connector", "/etc/occiplab-connector", "/var/log/occiplab-connector");
     }
 
     private static string SafeRole(string role)

@@ -323,7 +323,7 @@ public sealed class LaunchesTests
     public void Start_it_is_sc_exe_from_the_system_folder_with_the_administrator_verb_and_fixed_arguments()
     {
         Assert.Equal(
-            new ProcessSpec(@"C:\Windows\System32\sc.exe", "start FoundryConnector", Elevate: true),
+            new ProcessSpec(@"C:\Windows\System32\sc.exe", "start OccipLabConnector", Elevate: true),
             SetupLaunches.StartService(@"C:\Windows\System32"));
     }
 

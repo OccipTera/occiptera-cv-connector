@@ -620,7 +620,7 @@ public sealed class SetupFlowTests
 
         await flow.StartServiceAsync(CancellationToken.None);
 
-        Assert.Equal([new ProcessSpec(@"C:\Windows\System32\sc.exe", "start FoundryConnector", Elevate: true)], starter.Ran);
+        Assert.Equal([new ProcessSpec(@"C:\Windows\System32\sc.exe", "start OccipLabConnector", Elevate: true)], starter.Ran);
         Assert.True(view.CheckRows[0].Ok);
     }
 

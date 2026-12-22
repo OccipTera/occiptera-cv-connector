@@ -54,7 +54,7 @@ public sealed class WindowsCallerResolver : ICallerResolver
 [SupportedOSPlatform("windows")]
 public sealed class NamedPipeControlServer(string pipeName, ControlDispatcher dispatcher, ICallerResolver resolver)
 {
-    public const string DefaultName = "FoundryConnector";
+    public const string DefaultName = "OccipLabConnector";
 
     public static PipeSecurity BuildSecurity()
     {

@@ -26,7 +26,7 @@ public static class Defaults
     public static bool ApiBaseUrlIsPlaceholder => ApiUrlPolicy.IsPlaceholder(ApiBaseUrl);
 
     /// <summary>The local pipe between the service and the command line (04 section 2a).</summary>
-    public const string PipeName = "FoundryConnector";
+    public const string PipeName = "OccipLabConnector";
 
     /// <summary>How long a command waits for the service's answer before it says the service is not running.</summary>
     public static readonly TimeSpan PipeTimeout = TimeSpan.FromSeconds(10);

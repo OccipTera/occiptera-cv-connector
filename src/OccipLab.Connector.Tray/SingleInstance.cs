@@ -7,11 +7,11 @@ namespace OccipLab.Connector.Tray;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    public const string DefaultMutexName = @"Local\FoundryConnector.Tray";
-    public const string DefaultShowEventName = @"Local\FoundryConnector.Tray.Show";
+    public const string DefaultMutexName = @"Local\OccipLabConnector.Tray";
+    public const string DefaultShowEventName = @"Local\OccipLabConnector.Tray.Show";
 
     /// <summary>The second per-user event: a later start with <c>--pair</c> sets it so the first start opens the pairing dialog instead of the main window.</summary>
-    public const string DefaultPairEventName = @"Local\FoundryConnector.Tray.Pair";
+    public const string DefaultPairEventName = @"Local\OccipLabConnector.Tray.Pair";
 
     private readonly string _mutexName;
     private readonly string _showEventName;

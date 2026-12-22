@@ -3,7 +3,7 @@ using System.Text;
 namespace OccipLab.Connector.Tray;
 
 /// <summary>
-/// The tray's own log, per user, at <c>%LOCALAPPDATA%\FoundryConnector\logs\tray.log</c> (next to <c>window.json</c>). It records what went wrong in the
+/// The tray's own log, per user, at <c>%LOCALAPPDATA%\OccipLabConnector\logs\tray.log</c> (next to <c>window.json</c>). It records what went wrong in the
 /// tray itself: the time, where it was caught, and each exception's type, message and stack. It is never given pipe requests, pairing codes or answers,
 /// only the exception, so nothing secret reaches it. Writing never throws: a log that cannot be written must not take the tray down.
 /// </summary>
@@ -20,7 +20,7 @@ public sealed class TrayLog
     public TrayLog(string path) => _path = path;
 
     public static TrayLog Default { get; } = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FoundryConnector", "logs", FileName));
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OccipLabConnector", "logs", FileName));
 
     public string FilePath => _path;
 

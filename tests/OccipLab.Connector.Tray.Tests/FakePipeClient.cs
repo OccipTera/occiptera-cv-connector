@@ -24,7 +24,7 @@ public sealed class FakePipeClient : IConnectorPipeClient
         new CheckResult("OccipLab server reachable", true, null),
     ];
 
-    public string LogsFolder { get; set; } = @"C:\ProgramData\FoundryConnector\logs";
+    public string LogsFolder { get; set; } = @"C:\ProgramData\OccipLabConnector\logs";
 
     /// <summary>When set, every call throws it: the pipe is not there.</summary>
     public Exception? FailWith { get; set; }

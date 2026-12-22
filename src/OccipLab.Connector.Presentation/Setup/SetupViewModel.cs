@@ -75,7 +75,7 @@ public sealed class SetupViewModel
     private const string CancelledBody = "Nothing was changed.";
 
     private const string RemovedTitle = "OccipLab Connector was removed";
-    private const string RemovedBody = @"Its logs are kept in C:\ProgramData\FoundryConnector\logs.";
+    private const string RemovedBody = @"Its logs are kept in C:\ProgramData\OccipLabConnector\logs.";
 
     private const string NewerInstalledTitle = "A newer version of the OccipLab Connector is already installed.";
 

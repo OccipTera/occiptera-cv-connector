@@ -14,12 +14,12 @@ public sealed class PathsAndServiceTests
         var paths = ConnectorPaths.ForThisMachine(OperatingSystem.IsWindows() ? @"C:\ProgramData" : null);
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Equal("/var/lib/foundry-connector", paths.Data);
-            Assert.Equal("/etc/foundry-connector", paths.Config);
+            Assert.Equal("/var/lib/occiplab-connector", paths.Data);
+            Assert.Equal("/etc/occiplab-connector", paths.Config);
             return;
         }
 
-        Assert.Equal(@"C:\ProgramData\FoundryConnector", paths.Data);
+        Assert.Equal(@"C:\ProgramData\OccipLabConnector", paths.Data);
         Assert.StartsWith(paths.Data, paths.Config, StringComparison.Ordinal);
         Assert.StartsWith(paths.Data, paths.Logs, StringComparison.Ordinal);
         Assert.StartsWith(paths.Data, paths.Runs, StringComparison.Ordinal);
@@ -55,7 +55,7 @@ public sealed class PathsAndServiceTests
 
         var create = commands[0];
         Assert.Equal("create", create[0]);
-        Assert.Contains("NT SERVICE\\FoundryConnector", create);
+        Assert.Contains("NT SERVICE\\OccipLabConnector", create);
         Assert.Contains("delayed-auto", create);
         Assert.Contains($"\"{exe}\" run --service", create);
         Assert.DoesNotContain(commands, c => c.Contains("LocalSystem"));
@@ -127,9 +127,9 @@ public sealed class PathsAndServiceTests
             return;
         }
 
-        var sid = DataFolderSecurity.ServiceSid("FoundryConnector");
+        var sid = DataFolderSecurity.ServiceSid("OccipLabConnector");
         Assert.StartsWith("S-1-5-80-", sid.Value, StringComparison.Ordinal);
-        Assert.Equal(sid, DataFolderSecurity.ServiceSid("foundryconnector"));
+        Assert.Equal(sid, DataFolderSecurity.ServiceSid("occiplabconnector"));
     }
 
     [Fact]

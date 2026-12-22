@@ -3,6 +3,8 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using OccipLab.Connector.Ipc;
 using OccipLab.Connector.Platform.Ipc;
+using OccipLab.Connector.Service;
+using OccipLab.Connector.Paths;
 
 namespace OccipLab.Connector.Core.Tests;
 
@@ -38,6 +40,21 @@ public sealed class PipeServerIdentityTests
         }
 
         Assert.False(PipeServerPolicy.IsTrusted(Stranger, System, Service, Me, Admins));
+    }
+
+    [Fact]
+    public void The_old_service_identity_is_not_trusted_and_the_new_one_is()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var current = DataFolderSecurity.ServiceSid(ScCommands.ServiceName);
+        var old = DataFolderSecurity.ServiceSid("FoundryConnector");
+        Assert.NotEqual(current, old);
+        Assert.True(PipeServerPolicy.IsTrusted(current, System, current, Me, Admins));
+        Assert.False(PipeServerPolicy.IsTrusted(old, System, current, Me, Admins));
     }
 
     private sealed class Control : IConnectorControl
@@ -100,7 +117,7 @@ public sealed class PipeServerIdentityTests
     [SupportedOSPlatform("windows")]
     private static async Task RunAgainstRealServerAsync()
     {
-        var name = "FoundryConnectorTest-" + Guid.NewGuid().ToString("N");
+        var name = "OccipLabConnectorTest-" + Guid.NewGuid().ToString("N");
         var control = new Control();
         var server = new NamedPipeControlServer(name, new ControlDispatcher(control), new Caller());
         using var stop = new CancellationTokenSource();
@@ -129,7 +146,7 @@ public sealed class PipeServerIdentityTests
     private static async Task RunWithRealResolverAsync()
     {
         // The fake resolvers of the other tests hid a real bug: Windows can only name a pipe's client after the server has read from it.
-        var name = "FoundryConnectorTest-" + Guid.NewGuid().ToString("N");
+        var name = "OccipLabConnectorTest-" + Guid.NewGuid().ToString("N");
         var control = new Control();
         var server = new NamedPipeControlServer(name, new ControlDispatcher(control), new WindowsCallerResolver());
         using var stop = new CancellationTokenSource();
@@ -157,7 +174,7 @@ public sealed class PipeServerIdentityTests
     [SupportedOSPlatform("windows")]
     private static async Task RunAgainstSquatterAsync()
     {
-        var name = "FoundryConnectorTest-" + Guid.NewGuid().ToString("N");
+        var name = "OccipLabConnectorTest-" + Guid.NewGuid().ToString("N");
         await using var squatter = new NamedPipeServerStream(name, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var server = new NamedPipeControlServer(name, new ControlDispatcher(new Control()), new Caller());
 

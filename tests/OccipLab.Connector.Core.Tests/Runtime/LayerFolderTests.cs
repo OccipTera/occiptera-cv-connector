@@ -19,7 +19,7 @@ public sealed class LayerFolderTests
     {
         // 198 characters is the longest relative path in the real tracking base layer (measured on the first build).
         const int longestInsideLayer = 198;
-        var root = @"C:\ProgramData\FoundryConnector\layers";
+        var root = @"C:\ProgramData\OccipLabConnector\layers";
         var folder = LayerStore.FolderFor(root, new string('f', 64));
 
         Assert.True(folder.Length + 1 + longestInsideLayer < 260, "a layer's longest path must stay under the 260-character Windows limit");

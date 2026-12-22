@@ -285,7 +285,7 @@ public sealed class SetupViewModelTests
     {
         var view = Fresh();
         view.Install();
-        view.Done(new SetupResult(1603, false, @"C:\ProgramData\FoundryConnector\logs\setup.log"));
+        view.Done(new SetupResult(1603, false, @"C:\ProgramData\OccipLabConnector\logs\setup.log"));
 
         Assert.Equal(SetupPage.Failed, view.Page);
         Assert.Equal("Setup failed", view.Title);
@@ -295,7 +295,7 @@ public sealed class SetupViewModelTests
         Assert.Equal("Open the log", view.LinkLabel);
         Assert.Equal("Retry", view.PrimaryLabel);
         Assert.False(view.CanCancel);
-        Assert.Equal(@"C:\ProgramData\FoundryConnector\logs\setup.log", view.LogPath);
+        Assert.Equal(@"C:\ProgramData\OccipLabConnector\logs\setup.log", view.LogPath);
 
         view.Retry();
         Assert.Equal(SetupPage.Progress, view.Page);
@@ -391,7 +391,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Removed, view.Page);
         Assert.Equal("OccipLab Connector was removed", view.Title);
-        Assert.Equal(@"Its logs are kept in C:\ProgramData\FoundryConnector\logs.", view.Body);
+        Assert.Equal(@"Its logs are kept in C:\ProgramData\OccipLabConnector\logs.", view.Body);
         Assert.Null(view.LeftLabel);
         Assert.Equal("Version 0.5.0", view.Footer);
         Assert.Equal("Close", view.PrimaryLabel);
