@@ -30,7 +30,7 @@ internal sealed class FakeStatusSource : IStatusSource
 
 internal sealed class FakeRunKey(bool exists, Exception? failure = null, string? value = null) : IRunValueReader
 {
-    public const string TrayCommand = "\"C:\\Program Files\\Foundry Connector\\FoundryConnector.Tray.exe\"";
+    public const string TrayCommand = "\"C:\\Program Files\\OccipLab Connector\\OccipLab.Connector.Tray.exe\"";
 
     public string? Asked { get; private set; }
 
@@ -64,7 +64,7 @@ public sealed class FinishCheckerTests
         var checks = await checker.RunAsync(CancellationToken.None);
 
         Assert.Equal(new OccipLab.Connector.Presentation.Setup.FinishChecks(true, true, "GeForce RTX 3090", "581.15"), checks);
-        Assert.Equal("FoundryConnectorTray", runKey.Asked);
+        Assert.Equal("OccipLabConnectorTray", runKey.Asked);
     }
 
     [Fact]

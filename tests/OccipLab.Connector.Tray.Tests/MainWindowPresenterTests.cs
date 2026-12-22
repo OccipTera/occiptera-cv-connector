@@ -139,7 +139,7 @@ public sealed class MainWindowPresenterTests
         var problem = await presenter.SetGpuAsync(Uuid, false, CancellationToken.None);
 
         Assert.Equal(MainWindowPresenter.ServiceDownProblem, problem);
-        Assert.DoesNotContain("foundry-connector run", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("occiplab-connector run", problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class MainWindowPresenterTests
         var failed = MainWindowPresenter.Describe(new ElevatedResult(ElevatedOutcome.Failed, 5), "Starting the service");
 
         Assert.Equal("Detaching could not start: the connector's program was not found next to this window.", missing);
-        Assert.Equal("Starting the service did not finish (code 5). See the connector's log, or run `foundry-connector doctor`.", failed);
+        Assert.Equal("Starting the service did not finish (code 5). See the connector's log, or run `occiplab-connector doctor`.", failed);
     }
 
     private static ActivitySpec Spec(string key) => new(

@@ -11,7 +11,7 @@ namespace OccipLab.Connector.Tray;
 /// </summary>
 internal static class TrayIconFactory
 {
-    private const string IconUri = "pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico";
+    private const string IconUri = "pack://application:,,,/OccipLab.Connector.Tray;component/Assets/app.ico";
 
     private static readonly Dictionary<TrayIcon, Color> DotColors = new()
     {

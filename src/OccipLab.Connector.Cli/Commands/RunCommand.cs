@@ -17,7 +17,7 @@ public sealed class RunCommand : Command
     public override string Name => "run";
 
     public override string Usage =>
-        "foundry-connector run [--service] [--dev] [--api https://…] [--trusted-key-file <path>]";
+        "occiplab-connector run [--service] [--dev] [--api https://…] [--trusted-key-file <path>]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

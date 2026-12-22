@@ -14,7 +14,7 @@ public sealed record PipeResult(bool ServicePresent, bool Ok, string? Error, Jso
 public static class PipeClient
 {
     public const string NotRunningMessage =
-        "The connector service is not running. Start it with `foundry-connector run`, or install it with `foundry-connector install`.";
+        "The connector service is not running. Start it with `occiplab-connector run`, or install it with `occiplab-connector install`.";
 
     /// <summary>
     /// The transport the commands use to reach the service. Production is the named pipe; a test swaps in its own, so the

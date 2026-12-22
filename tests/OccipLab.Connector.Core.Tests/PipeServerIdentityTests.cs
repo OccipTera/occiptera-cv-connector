@@ -4,6 +4,7 @@ using System.Security.Principal;
 using OccipLab.Connector.Ipc;
 using OccipLab.Connector.Platform.Ipc;
 using OccipLab.Connector.Service;
+using OccipLab.Connector.Legacy;
 using OccipLab.Connector.Paths;
 
 namespace OccipLab.Connector.Core.Tests;
@@ -51,7 +52,7 @@ public sealed class PipeServerIdentityTests
         }
 
         var current = DataFolderSecurity.ServiceSid(ScCommands.ServiceName);
-        var old = DataFolderSecurity.ServiceSid("FoundryConnector");
+        var old = DataFolderSecurity.ServiceSid(LegacyInstall.ServiceName);
         Assert.NotEqual(current, old);
         Assert.True(PipeServerPolicy.IsTrusted(current, System, current, Me, Admins));
         Assert.False(PipeServerPolicy.IsTrusted(old, System, current, Me, Admins));

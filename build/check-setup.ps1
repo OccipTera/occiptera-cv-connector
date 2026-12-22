@@ -1,7 +1,7 @@
-# Installs, upgrades and uninstalls FoundryConnectorSetup.exe on a Windows machine and checks the result (design 25 section 12.2 and 12.7).
+# Installs, upgrades and uninstalls OccipLabConnectorSetup.exe on a Windows machine and checks the result (design 25 section 12.2 and 12.7).
 #
-#   build/check-setup.ps1 -OldSetup build/FoundryConnectorSetup-0.0.1.exe -NewSetup build/FoundryConnectorSetup-0.1.0.exe `
-#                         -OldMsi build/FoundryConnector-0.0.1.msi -LogDir build/logs
+#   build/check-setup.ps1 -OldSetup build/OccipLabConnectorSetup-0.0.1.exe -NewSetup build/OccipLabConnectorSetup-0.1.0.exe `
+#                         -OldMsi build/OccipLabConnector-0.0.1.msi -LogDir build/logs
 #
 # It INSTALLS the connector (a service, files under Program Files and ProgramData) and removes it again: run it only on a throw-away machine
 # such as the installer workflow's windows-latest runner, elevated, with no OccipLab Connector installed. It stops at the first failed check.
@@ -29,8 +29,8 @@ $LogDir = (Resolve-Path $LogDir).Path
 $OldSetup = (Resolve-Path $OldSetup).Path
 $NewSetup = (Resolve-Path $NewSetup).Path
 $OldMsi = (Resolve-Path $OldMsi).Path
-$dataDir = Join-Path $env:ProgramData "FoundryConnector"
-$programDir = Join-Path $env:ProgramFiles "Foundry Connector"
+$dataDir = Join-Path $env:ProgramData "OccipLabConnector"
+$programDir = Join-Path $env:ProgramFiles "OccipLab Connector"
 $marker = Join-Path $dataDir "upgrade-marker.txt"
 
 # The entries Windows lists for the product, in both registry views (the Burn engine is 32-bit, the MSI 64-bit).
@@ -62,16 +62,16 @@ function Assert-Installed([string]$Version, [string]$What) {
     $entries = Get-VisibleEntries
     if ($entries.Count -ne 1) { throw "$What : Apps and features shows $($entries.Count) OccipLab Connector entries, expected one" }
     if ($entries[0].DisplayVersion -ne $Version) { throw "$What : the entry is version $($entries[0].DisplayVersion), expected $Version" }
-    if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "$What : the service is not running" }
-    if (-not (Test-Path (Join-Path $programDir "foundry-connector.exe"))) { throw "$What : the program is not in $programDir" }
-    & (Join-Path $programDir "foundry-connector.exe") status
+    if ((Get-Service -Name OccipLabConnector).Status -ne "Running") { throw "$What : the service is not running" }
+    if (-not (Test-Path (Join-Path $programDir "occiplab-connector.exe"))) { throw "$What : the program is not in $programDir" }
+    & (Join-Path $programDir "occiplab-connector.exe") status
     if ($LASTEXITCODE -ne 0) { throw "$What : status answered $LASTEXITCODE" }
     Write-Host "OK: $What (one entry, version $Version, service running)"
 }
 
 function Assert-Removed([string]$What) {
     if (@(Get-ConnectorEntries).Count -ne 0) { throw "$What : an entry for OccipLab Connector is still registered" }
-    if (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue) { throw "$What : the service is still there" }
+    if (Get-Service -Name OccipLabConnector -ErrorAction SilentlyContinue) { throw "$What : the service is still there" }
     if (Test-Path $programDir) { throw "$What : the program folder is still there" }
     # Nothing is left except the logs: the credential, caches and layers are gone, the logs stay.
     if (Test-Path $dataDir) {
@@ -81,7 +81,7 @@ function Assert-Removed([string]$What) {
     Write-Host "OK: $What (no entry, no service, no program folder, only the logs left)"
 }
 
-if (@(Get-ConnectorEntries).Count -ne 0 -or (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue)) {
+if (@(Get-ConnectorEntries).Count -ne 0 -or (Get-Service -Name OccipLabConnector -ErrorAction SilentlyContinue)) {
     throw "OccipLab Connector is already installed on this machine; this check needs a clean one"
 }
 
@@ -102,7 +102,7 @@ if (Test-Path $marker) { Remove-Item $marker -Force }
 Write-Host "Installing the $OldVersion MSI by itself"
 $msi = Start-Process msiexec.exe -ArgumentList "/i `"$OldMsi`" /qn /norestart /l*v `"$(Join-Path $LogDir '4-install-old-msi.log')`"" -Wait -PassThru
 if ($msi.ExitCode -ne 0) { throw "msiexec answered $($msi.ExitCode) for the $OldVersion MSI" }
-if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running after the MSI install" }
+if ((Get-Service -Name OccipLabConnector).Status -ne "Running") { throw "the service is not running after the MSI install" }
 Set-Content $marker "kept"
 Invoke-Setup $NewSetup "/quiet" "4-upgrade-msi-to-new-setup.log"
 Assert-Installed $NewVersion "upgrade from the $OldVersion MSI to the $NewVersion setup.exe"

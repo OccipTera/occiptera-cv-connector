@@ -47,13 +47,13 @@ public static class SafeLaunch
         && !path.StartsWith("//", StringComparison.Ordinal) && Directory.Exists(path);
 
     /// <summary>
-    /// Detach: <c>foundry-connector.exe unpair</c> from the program's own folder (<paramref name="baseDirectory"/> is <c>AppContext.BaseDirectory</c>), never found
+    /// Detach: <c>occiplab-connector.exe unpair</c> from the program's own folder (<paramref name="baseDirectory"/> is <c>AppContext.BaseDirectory</c>), never found
     /// through the search path. The service's pipe lets only an elevated administrator unpair, which is what the administrator verb gives.
     /// </summary>
     public static ElevatedStart DetachStart(string baseDirectory) =>
-        new(Path.Combine(baseDirectory, "foundry-connector.exe"), "unpair");
+        new(Path.Combine(baseDirectory, "occiplab-connector.exe"), "unpair");
 
-    /// <summary>"Start it": <c>sc.exe start FoundryConnector</c> from the system folder (<paramref name="systemDirectory"/> is <c>Environment.SystemDirectory</c>).</summary>
+    /// <summary>"Start it": <c>sc.exe start OccipLabConnector</c> from the system folder (<paramref name="systemDirectory"/> is <c>Environment.SystemDirectory</c>).</summary>
     public static ElevatedStart StartServiceStart(string systemDirectory) =>
         new(Path.Combine(systemDirectory, "sc.exe"), $"start {ServiceName}");
 

@@ -8,7 +8,7 @@ public sealed class LogsCommand : Command
 {
     public override string Name => "logs";
 
-    public override string Usage => "foundry-connector logs [--follow]";
+    public override string Usage => "occiplab-connector logs [--follow]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

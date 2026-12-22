@@ -23,7 +23,7 @@ public sealed class DoctorCommand : Command
 
     public override string Name => "doctor";
 
-    public override string Usage => "foundry-connector doctor [--json]";
+    public override string Usage => "occiplab-connector doctor [--json]";
 
     public override async Task<int> RunAsync(CommandContext context, CancellationToken cancellationToken)
     {

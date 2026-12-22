@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  FoundryConnectorSetup.exe (design 25 section 12): the download for Windows. A WiX 5 Burn bundle that carries the connector's MSI and our own
+  OccipLabConnectorSetup.exe (design 25 section 12): the download for Windows. A WiX 5 Burn bundle that carries the connector's MSI and our own
   bootstrapper application (installer/OccipLab.Connector.Setup), which shows the setup pages in the connector window's theme.
 
   - The bundle is the one entry in Apps & features (the MSI is Visible="no"); its icon is the tray's.
@@ -19,10 +19,10 @@
 
     <BootstrapperApplication SourceFile="$(var.BootstrapperAppExe)" />
 
-    <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]Foundry Connector" />
+    <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]OccipLab Connector" />
 
     <Chain>
-      <MsiPackage Id="FoundryConnectorMsi"
+      <MsiPackage Id="OccipLabConnectorMsi"
                   SourceFile="$(var.MsiPath)"
                   Vital="yes"
                   Visible="no">

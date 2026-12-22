@@ -47,7 +47,7 @@ public sealed class SetupViewModel
     private const string OptionsFolderLabel = "Install folder";
     private const string OptionsBrowse = "Browse";
     private const string OptionsPrimary = "OK";
-    private const string OptionsFolderProblem = @"Choose a folder inside Program Files, for example C:\Program Files\Foundry Connector.";
+    private const string OptionsFolderProblem = @"Choose a folder inside Program Files, for example C:\Program Files\OccipLab Connector.";
 
     private const string ProgressInstallTitle = "Installing OccipLab Connector";
     private const string ProgressUpdateTitle = "Updating OccipLab Connector";

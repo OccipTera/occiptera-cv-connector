@@ -2,7 +2,7 @@ using OccipLab.Connector.Ipc;
 
 namespace OccipLab.Connector.Tray.Tests;
 
-/// <summary>What <c>FoundryConnector.Tray.exe --pair</c> opens (the setup program's "Pair this computer").</summary>
+/// <summary>What <c>OccipLab.Connector.Tray.exe --pair</c> opens (the setup program's "Pair this computer").</summary>
 public sealed class PairLaunchTests
 {
     private static StatusDto Status(bool paired) =>

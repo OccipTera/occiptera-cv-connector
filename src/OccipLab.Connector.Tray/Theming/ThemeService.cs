@@ -260,7 +260,7 @@ public sealed class ThemeService : IDisposable
 /// <summary>Swaps the theme's brushes in the application's resources: Controls.xaml refers to them dynamically, so open windows follow at once.</summary>
 public static class ThemeResources
 {
-    private const string Base = "pack://application:,,,/FoundryConnector.Tray;component/Themes/";
+    private const string Base = "pack://application:,,,/OccipLab.Connector.Tray;component/Themes/";
 
     public static Uri ThemeUri(AppTheme theme) => new(Base + (theme == AppTheme.Dark ? "Dark.xaml" : "Light.xaml"), UriKind.Absolute);
 

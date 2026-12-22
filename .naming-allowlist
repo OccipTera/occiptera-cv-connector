@@ -1,7 +1,6 @@
 # Allowed "foundry" lines for scripts/check-names.sh (#335). One extended regular expression per line, matched against path:line:text.
 # Each entry names a file and a token and says why it stays and when it goes. The owner reviews every change to this file.
 
-
 # every old name the program still needs for the clean-up of the earlier install, kept in this one file
 ^src/OccipLab\.Connector\.Platform/Legacy/LegacyInstall\.cs:[0-9]+:.*[Ff]oundry
 
@@ -13,111 +12,6 @@
 # the AppContainer profile and probe prefix, kept for good
 ^src/OccipLab\.Connector\.Platform/Paths/RunnerSandboxProbe\.cs:[0-9]+:.*(CVFoundry\.(Runner|Probe)\.)
 
-# the placeholder API address of an unconfigured build, equal in the csproj and in the code, changed with phase C
-^src/OccipLab\.Connector\.Cli/Defaults\.cs:[0-9]+:.*api\.cvfoundry\.example
-^src/OccipLab\.Connector\.Cli/OccipLab\.Connector\.Cli\.csproj:[0-9]+:.*api\.cvfoundry\.example
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/PairCommandTests\.cs:[0-9]+:.*api\.cvfoundry\.example
-
-
-# the connector command and executable name foundry-connector, renamed in phase C
-^\.github/workflows/installer\.yml:[0-9]+:.*foundry-connector
-^\.github/workflows/release\.yml:[0-9]+:.*foundry-connector
-^CONTRIBUTING\.md:[0-9]+:.*foundry-connector
-^README\.md:[0-9]+:.*foundry-connector
-^build/check-setup\.ps1:[0-9]+:.*foundry-connector
-^build/publish\.ps1:[0-9]+:.*foundry-connector
-^installer/OccipLab\.Connector\.Installer/Product\.wxs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/ConfigCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/DoctorCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/InstallCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/LogsCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/PairCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/PauseResumeCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/RunCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/StatusCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Commands/UnpairCommand\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Host/WindowsPowerRequest\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/OccipLab\.Connector\.Cli\.csproj:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/PipeClient\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Cli/Program\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Tray/ConnectorPipeClient\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Tray/SafeLaunch\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Tray/TrayStatusViewModel\.cs:[0-9]+:.*foundry-connector
-^src/OccipLab\.Connector\.Tray/Windows/MainWindowPresenter\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/CommandDispatcherTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/ConnectorHostTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/FakeStreams\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/FileLogTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/Cli/TrustedKeysTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/ContractNamesTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Core\.Tests/PathsAndServiceTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Tray\.Tests/ElevatedLaunchTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Tray\.Tests/MainWindowPresenterTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Tray\.Tests/TrayStatusViewModelTests\.cs:[0-9]+:.*foundry-connector
-^tests/OccipLab\.Connector\.Tray\.Tests/WindowsSmokeTests\.cs:[0-9]+:.*foundry-connector
-
-# the connector service, folder, pipe, package and file names, renamed in phase C
-^\.github/workflows/installer\.yml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^\.github/workflows/release\.yml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^CONTRIBUTING\.md:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^README\.md:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^build/build-bundle\.ps1:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^build/check-setup\.ps1:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^build/publish\.ps1:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^build/sign\.ps1:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Bundle/Bundle\.wxs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Bundle/OccipLab\.Connector\.Bundle\.wixproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Installer/OccipLab\.Connector\.Installer\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Installer/Product\.wxs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/Logic/FinishChecker\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/Logic/InstallFolderRule\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/Logic/Launches\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/Logic/SetupMode\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/OccipLab\.Connector\.Setup\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/Program\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/SetupApplication\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/SetupPageView\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/SetupTheme\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^installer/OccipLab\.Connector\.Setup/SetupWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Core/OccipLab\.Connector\.Core\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Platform/OccipLab\.Connector\.Platform\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Platform/Storage/FileSecretStore\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Presentation/OccipLab\.Connector\.Presentation\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Presentation/Setup/SetupViewModel\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Runtime\.Native/OccipLab\.Connector\.Runtime\.Native\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Flyout/TrayFlyoutWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/OccipLab\.Connector\.Tray\.csproj:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/SafeLaunch\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Theming/ThemeService\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/TrayIconFactory\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Windows/ChecksWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Windows/ConfirmWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Windows/MainWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^src/OccipLab\.Connector\.Tray/Windows/PairingWindow\.xaml:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Core\.Tests/ContractNamesTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Core\.Tests/PathsAndServiceTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Core\.Tests/PipeServerIdentityTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Presentation\.Tests/SetupViewModelTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Setup\.Tests/FinishCheckerTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Setup\.Tests/HardeningTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Setup\.Tests/LogicTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Setup\.Tests/SetupFlowTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Setup\.Tests/SetupPageViewTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Tray\.Tests/ElevatedLaunchTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-^tests/OccipLab\.Connector\.Tray\.Tests/PairLaunchTests\.cs:[0-9]+:.*[Ff]oundry ?[Cc]onnector
-
-# the install folder "Foundry Connector" (Program Files), renamed in phase C
-^\.github/workflows/installer\.yml:[0-9]+:.*Foundry Connector
-^build/check-setup\.ps1:[0-9]+:.*Foundry Connector
-^installer/OccipLab\.Connector\.Bundle/Bundle\.wxs:[0-9]+:.*Foundry Connector
-^installer/OccipLab\.Connector\.Installer/Product\.wxs:[0-9]+:.*Foundry Connector
-^installer/OccipLab\.Connector\.Setup/SetupApplication\.cs:[0-9]+:.*Foundry Connector
-^src/OccipLab\.Connector\.Presentation/Setup/SetupViewModel\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Core\.Tests/PathsAndServiceTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Presentation\.Tests/SetupViewModelTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Setup\.Tests/FinishCheckerTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Setup\.Tests/HardeningTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Setup\.Tests/LogicTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Setup\.Tests/SetupFlowTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Setup\.Tests/SetupPageViewTests\.cs:[0-9]+:.*Foundry Connector
-^tests/OccipLab\.Connector\.Tray\.Tests/ElevatedLaunchTests\.cs:[0-9]+:.*Foundry Connector
+# the DPAPI entropy of the stored credential, kept for good (changing it would make every stored credential unreadable)
+^src/OccipLab\.Connector\.Platform/Storage/FileSecretStore\.cs:[0-9]+:.*FoundryConnector\.credential\.v1
+^tests/OccipLab\.Connector\.Core\.Tests/ContractNamesTests\.cs:[0-9]+:.*FoundryConnector\.credential\.v1

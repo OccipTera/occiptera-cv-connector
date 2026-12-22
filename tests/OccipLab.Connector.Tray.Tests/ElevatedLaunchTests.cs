@@ -10,9 +10,9 @@ public sealed class ElevatedLaunchTests
     [Fact]
     public void Detach_runs_unpair_from_the_programs_own_folder()
     {
-        var start = SafeLaunch.DetachStart(@"C:\Program Files\Foundry Connector\");
+        var start = SafeLaunch.DetachStart(@"C:\Program Files\OccipLab Connector\");
 
-        Assert.Equal(@"C:\Program Files\Foundry Connector\foundry-connector.exe", start.FileName);
+        Assert.Equal(@"C:\Program Files\OccipLab Connector\occiplab-connector.exe", start.FileName);
         Assert.Equal("unpair", start.Arguments);
     }
 

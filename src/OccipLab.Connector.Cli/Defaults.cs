@@ -9,7 +9,7 @@ namespace OccipLab.Connector.Cli;
 public static class Defaults
 {
     /// <summary>What a build keeps when it was not given an address: a host that never resolves, which pairing refuses.</summary>
-    public const string PlaceholderApiBaseUrl = "https://api.cvfoundry.example";
+    public const string PlaceholderApiBaseUrl = "https://api.occiplab.example";
 
     /// <summary>
     /// The API address this build was made for: build/publish.ps1 -ApiUrl writes it into the assembly (the <c>ConnectorApiUrl</c> build

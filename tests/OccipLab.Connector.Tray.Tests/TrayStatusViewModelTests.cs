@@ -137,7 +137,7 @@ public sealed class TrayStatusViewModelTests
 
         Assert.Equal("Service not running", view.StateLabel);
         Assert.Equal(TrayIcon.ServiceNotRunning, view.Icon);
-        Assert.Contains("foundry-connector run", view.StateDetail);
+        Assert.Contains("occiplab-connector run", view.StateDetail);
         Assert.False(view.Menu.CanPause);
         Assert.False(view.Menu.CanPair);
         Assert.False(view.Menu.CanShowLogs);

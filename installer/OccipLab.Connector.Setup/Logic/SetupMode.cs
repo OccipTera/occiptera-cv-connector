@@ -41,7 +41,7 @@ internal static class SetupUsage
     public const string Title = "OccipLab Connector Setup";
 
     public const string Text =
-        "FoundryConnectorSetup.exe [/quiet | /passive] [/repair | /uninstall] [/log <file>]\n\n"
+        "OccipLabConnectorSetup.exe [/quiet | /passive] [/repair | /uninstall] [/log <file>]\n\n"
         + "/quiet: no window. Installs, updates, repairs or removes, and ends with the exit code.\n"
         + "/passive: a window with the progress only.\n"
         + "/repair: puts back any missing files.\n"

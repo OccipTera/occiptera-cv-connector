@@ -60,7 +60,7 @@ internal static class InstallFolderRule
     }
 
     /// <summary>
-    /// The folder the installed tray runs from, read from the machine's Run value (<c>"C:\...\FoundryConnector.Tray.exe"</c>): what an update or a repair
+    /// The folder the installed tray runs from, read from the machine's Run value (<c>"C:\...\OccipLab.Connector.Tray.exe"</c>): what an update or a repair
     /// must keep. Null when the value is missing, names another program, or its folder would not be accepted today.
     /// </summary>
     public static string? FromTrayCommand(string? runValue, IReadOnlyList<string> allowedRoots)

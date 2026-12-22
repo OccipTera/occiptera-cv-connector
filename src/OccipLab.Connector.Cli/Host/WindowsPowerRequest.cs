@@ -51,7 +51,7 @@ public sealed partial class WindowsPowerRequest : IPowerRequest
         })
         {
             IsBackground = true,
-            Name = "foundry-connector power hold",
+            Name = "occiplab-connector power hold",
         };
         thread.Start();
         return new Hold(thread, release);

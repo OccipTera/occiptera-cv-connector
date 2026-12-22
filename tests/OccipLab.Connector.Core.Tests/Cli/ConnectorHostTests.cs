@@ -22,7 +22,7 @@ public sealed class ConnectorHostTests : IDisposable
 
     public ConnectorHostTests()
     {
-        _folder = Path.Combine(Path.GetTempPath(), "foundry-connector-tests", Guid.NewGuid().ToString("N"));
+        _folder = Path.Combine(Path.GetTempPath(), "occiplab-connector-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
     }
 
