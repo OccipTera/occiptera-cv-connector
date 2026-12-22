@@ -114,7 +114,7 @@ public sealed class MainWindowViewModel
     /// <summary>The view while the service's pipe is not there: the window says so in words and offers to start it. <paramref name="account"/> is the last account line the window showed.</summary>
     public static MainWindowViewModel ServiceNotRunning(string machineName, string? account = null) => new(
         MainWindowMode.ServiceNotRunning,
-        new HeaderView(machineName, "Service not running", "down", account ?? "Foundry Connector"),
+        new HeaderView(machineName, "Service not running", "down", account ?? "OccipLab Connector"),
         new NoticeView(
             NoticeKind.Error,
             "The connector service is not running. Jobs cannot run until it starts.",

@@ -10,7 +10,7 @@
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
-  <Bundle Name="Foundry Connector"
+  <Bundle Name="OccipLab Connector"
           Version="$(var.Version)"
           Manufacturer="OccipTera"
           UpgradeCode="F0799256-EE5F-4A48-B1FF-32CC3BC0C178"

@@ -144,7 +144,7 @@ public sealed class SetupFlowTests
 
         Assert.Equal([$"folder {Folder}", "plan Update"], rig.Engine.Calls);
         Assert.Equal(SetupPage.Progress, rig.View.Page);
-        Assert.Equal("Updating Foundry Connector", rig.View.Title);
+        Assert.Equal("Updating OccipLab Connector", rig.View.Title);
     }
 
     [Fact]

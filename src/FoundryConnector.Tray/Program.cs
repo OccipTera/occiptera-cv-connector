@@ -11,7 +11,7 @@ namespace FoundryConnector.Tray;
 /// </summary>
 internal static class Program
 {
-    /// <summary>Open the main window as soon as the tray is up (the Start menu entry and the installer's "Open Foundry Connector").</summary>
+    /// <summary>Open the main window as soon as the tray is up (the Start menu entry and the installer's "Open OccipLab Connector").</summary>
     public const string OpenArgument = "--open";
 
     /// <summary>Open the pairing dialog when this computer is not paired, the main window when it is (the setup program's "Pair this computer").</summary>
@@ -20,7 +20,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        // One tray per signed-in user. A second start (the Start menu entry while the tray is already up, the installer's "Open Foundry Connector")
+        // One tray per signed-in user. A second start (the Start menu entry while the tray is already up, the installer's "Open OccipLab Connector")
         // adds no second icon: it tells the first to bring its window forward, and leaves.
         var pair = HasArgument(args, PairArgument);
         using var singleInstance = new SingleInstance();
@@ -114,5 +114,5 @@ internal static class Program
     }
 
     /// <summary>What the person is told when something unexpected happens.</summary>
-    internal static string ErrorMessage(TrayLog log) => $"Something went wrong. Foundry Connector is still running. Details are in {log.FilePath}.";
+    internal static string ErrorMessage(TrayLog log) => $"Something went wrong. OccipLab Connector is still running. Details are in {log.FilePath}.";
 }

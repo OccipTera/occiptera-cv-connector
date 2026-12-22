@@ -36,7 +36,7 @@ public sealed record CheckRow(string Text, bool Ok, string? Fix);
 public sealed class SetupViewModel
 {
     // Every word below is the approved mock's (docs/design/25-connector-window/mocks/setup-pages.html and installer-finish.html).
-    private const string WelcomeTitle = "Install Foundry Connector";
+    private const string WelcomeTitle = "Install OccipLab Connector";
     private const string WelcomeBody = "Runs your Foundry GPU jobs on this computer, in the background.";
     private const string WelcomePrimary = "Install";
     private const string WelcomeLink = "Options";
@@ -49,20 +49,20 @@ public sealed class SetupViewModel
     private const string OptionsPrimary = "OK";
     private const string OptionsFolderProblem = @"Choose a folder inside Program Files, for example C:\Program Files\Foundry Connector.";
 
-    private const string ProgressInstallTitle = "Installing Foundry Connector";
-    private const string ProgressUpdateTitle = "Updating Foundry Connector";
-    private const string ProgressRepairTitle = "Repairing Foundry Connector";
-    private const string ProgressUninstallTitle = "Removing Foundry Connector";
+    private const string ProgressInstallTitle = "Installing OccipLab Connector";
+    private const string ProgressUpdateTitle = "Updating OccipLab Connector";
+    private const string ProgressRepairTitle = "Repairing OccipLab Connector";
+    private const string ProgressUninstallTitle = "Removing OccipLab Connector";
     private const string StepPreparing = "Preparing...";
     private const string StepInstalling = "Installing files...";
     private const string StepConfiguringService = "Installing the service...";
-    private const string StepRemoving = "Removing Foundry Connector...";
+    private const string StepRemoving = "Removing OccipLab Connector...";
     private const string StepFinishing = "Finishing...";
 
     private const string CancellingTitle = "Cancelling setup";
     private const string CancellingStep = "Undoing what was done so far...";
 
-    private const string FinishedTitle = "Foundry Connector is installed";
+    private const string FinishedTitle = "OccipLab Connector is installed";
     private const string FinishedBody = "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.";
     private const string FinishedPrimary = "Pair this computer";
 
@@ -74,18 +74,18 @@ public sealed class SetupViewModel
     private const string CancelledTitle = "Setup was cancelled";
     private const string CancelledBody = "Nothing was changed.";
 
-    private const string RemovedTitle = "Foundry Connector was removed";
+    private const string RemovedTitle = "OccipLab Connector was removed";
     private const string RemovedBody = @"Its logs are kept in C:\ProgramData\FoundryConnector\logs.";
 
-    private const string NewerInstalledTitle = "A newer version of the Foundry Connector is already installed.";
+    private const string NewerInstalledTitle = "A newer version of the OccipLab Connector is already installed.";
 
-    private const string MaintenanceTitle = "Foundry Connector";
+    private const string MaintenanceTitle = "OccipLab Connector";
     private const string MaintenanceNote = "Repair puts back any missing files. Uninstall removes the connector from this computer.";
     private const string MaintenancePrimary = "Repair";
     private const string MaintenanceSecondary = "Uninstall";
 
-    private const string FilesInUseTitle = "Foundry Connector is open";
-    private const string FilesInUseBody = "Foundry Connector is open. Setup will close it and start it again.";
+    private const string FilesInUseTitle = "OccipLab Connector is open";
+    private const string FilesInUseBody = "OccipLab Connector is open. Setup will close it and start it again.";
     private const string FilesInUsePrimary = "Continue";
 
     private const string CancelLabel = "Cancel";
@@ -321,7 +321,7 @@ public sealed class SetupViewModel
     }
 
     /// <summary>
-    /// Restart Manager found Foundry Connector running while setup applies: the page says setup closes it and starts it again. Only on the progress page;
+    /// Restart Manager found OccipLab Connector running while setup applies: the page says setup closes it and starts it again. Only on the progress page;
     /// the bootstrapper answers the engine when the person presses Continue (<see cref="ContinueAfterFilesInUse"/>) or Cancel (<see cref="Cancel"/>).
     /// </summary>
     public void FilesInUse()
@@ -466,7 +466,7 @@ public sealed class SetupViewModel
     {
         Reset();
         Page = SetupPage.WelcomeUpdate;
-        Title = $"Update Foundry Connector to {_thisVersion}";
+        Title = $"Update OccipLab Connector to {_thisVersion}";
         Body = $"Version {_installedVersion} is installed. Your settings and your pairing are kept.";
         LeftLabel = CancelLabel;
         CanCancel = true;

@@ -81,7 +81,7 @@ internal static class Program
 
     private static void PrintUsage(TextWriter writer)
     {
-        writer.WriteLine($"{ProgramName}: run CV Foundry work on this computer's NVIDIA GPU");
+        writer.WriteLine($"{ProgramName}: run OccipLab work on this computer's NVIDIA GPU");
         writer.WriteLine();
         writer.WriteLine("commands:");
         foreach (var command in CommandTable.All)

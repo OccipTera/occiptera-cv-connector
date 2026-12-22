@@ -63,6 +63,12 @@ public sealed class PathsAndServiceTests
         // A clean stop (the tray's Exit) must not count as a failure: with failureflag a non-zero exit would restart the service.
         Assert.DoesNotContain(commands, c => c[0] == "failureflag");
         Assert.Contains(commands, c => c[0] == "sidtype");
+
+        // The visible name reaches sc.exe as the service's display name and description.
+        var displayName = Array.IndexOf(create, "DisplayName=");
+        Assert.True(displayName >= 0 && create[displayName + 1] == "OccipLab Connector");
+        var description = commands.First(c => c[0] == "description");
+        Assert.Equal("Runs OccipLab work on this computer's NVIDIA GPU. It only ever connects out to your account.", description[description.Length - 1]);
     }
 
     [Theory]
