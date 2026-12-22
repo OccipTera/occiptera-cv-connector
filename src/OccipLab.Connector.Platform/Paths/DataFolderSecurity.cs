@@ -37,6 +37,17 @@ public static class DataFolderSecurity
     /// The entry itself is inspected, never what a link points to. Another caller (the old data folder) reuses this check.</summary>
     public static bool IsTrustedOwner(string path, SecurityIdentifier serviceSid) => IsTrustedOwner(path, serviceSid, []);
 
+    /// <summary>True when the folder exists, is a real folder (not a link) and is itself owned by SYSTEM, Administrators or <paramref name="serviceSid"/>.
+    /// Nothing inside it is looked at, so a link or a stray file deeper down does not change the answer. The old data folder's clean-up uses this to decide
+    /// whether the tree may be touched at all.</summary>
+    public static bool IsRootOwnerTrusted(string path, SecurityIdentifier serviceSid)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(serviceSid);
+        var trusted = TrustedOwners(serviceSid, []);
+        return Inspect(path, trusted, trusted, recursive: false) is null;
+    }
+
     internal static bool IsTrustedOwner(string path, SecurityIdentifier serviceSid, IReadOnlyCollection<SecurityIdentifier> extraTrusted)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);

@@ -152,9 +152,34 @@ public sealed class LegacyCleanupTests : IDisposable
     }
 
     [Fact]
-    public async Task A_folder_with_an_untrusted_owner_is_not_read_and_nothing_is_sent_but_it_is_removed()
+    public async Task A_folder_with_an_untrusted_owner_is_left_whole_with_no_call_and_fails()
     {
         Plant();
+        var api = new FakeApi();
+
+        var code = await Cleanup(api, trusted: false).RunAsync(CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Equal(0, api.Calls);
+        Assert.True(File.Exists(Path.Combine(Root, "config", "credential.bin")));
+        Assert.True(File.Exists(Path.Combine(Root, "logs", "connector.log")));
+        Assert.True(File.Exists(Path.Combine(Root, "layers", "l1", "x.bin")));
+        Assert.Contains("not removed", Log, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("owner is not", Log);
+        Assert.Contains("administrator", Log);
+        Assert.NotNull(LegacyLeftover.Describe(_programData)); // doctor keeps showing it
+        AssertNoSecret();
+    }
+
+    [Fact]
+    public async Task A_root_that_is_a_junction_with_an_untrusted_owner_still_loses_only_the_link()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Junction(Root, _canary);
         var api = new FakeApi();
 
         var code = await Cleanup(api, trusted: false).RunAsync(CancellationToken.None);
@@ -162,8 +187,60 @@ public sealed class LegacyCleanupTests : IDisposable
         Assert.Equal(ExitCodes.Ok, code);
         Assert.Equal(0, api.Calls);
         Assert.False(Directory.Exists(Root));
-        Assert.Contains("not trusted", Log);
+        Assert.True(File.Exists(Path.Combine(_canary, "keep.txt")));
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_of_the_revoke_means_not_revoked_and_the_files_still_go()
+    {
+        Plant();
+        var api = new FakeApi { Throws = new InvalidOperationException("boom " + Credential) };
+
+        var code = await Cleanup(api).RunAsync(CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.False(Directory.Exists(Root));
+        Assert.Contains("not revoked", Log);
+        Assert.Contains("InvalidOperationException", Log);
         AssertNoSecret();
+    }
+
+    [Fact]
+    public async Task A_cancelled_run_is_not_swallowed_by_the_revoke_step()
+    {
+        Plant();
+        using var cts = new CancellationTokenSource();
+        var api = new FakeApi { Throws = new OperationCanceledException(cts.Token) };
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Cleanup(api).RunAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task The_credential_is_held_open_exclusively_while_it_is_read()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Plant();
+        var api = new FakeApi { OnCall = () => Assert.Throws<IOException>(() => File.OpenRead(Path.Combine(Root, "config", "credential.bin")).Dispose()) };
+
+        var code = await Cleanup(api).RunAsync(CancellationToken.None);
+
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.Equal(1, api.Calls);
+    }
+
+    [Fact]
+    public void A_read_only_folder_is_cleared_and_removed()
+    {
+        Plant();
+        File.SetAttributes(Path.Combine(Root, "layers", "l1"), FileAttributes.ReadOnly | FileAttributes.Directory);
+
+        Assert.Equal(0, DataFolderCleaner.RemoveAll(Root));
+        Assert.False(Directory.Exists(Root));
     }
 
     [Fact]
@@ -332,6 +409,23 @@ public sealed class LegacyCleanupTests : IDisposable
     }
 
     [Fact]
+    public void The_root_owner_check_ignores_what_is_inside_but_refuses_a_link_or_a_missing_folder()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Plant();
+        Junction(Path.Combine(Root, "layers", "jump"), _canary);
+        var me = WindowsIdentity.GetCurrent().User!;
+
+        Assert.True(DataFolderSecurity.IsRootOwnerTrusted(Root, me));
+        Assert.False(DataFolderSecurity.IsRootOwnerTrusted(Path.Combine(_programData, "missing"), me));
+        Assert.False(DataFolderSecurity.IsRootOwnerTrusted(Path.Combine(Root, "layers", "jump"), me));
+    }
+
+    [Fact]
     public void A_link_is_never_a_trusted_owner_whoever_its_target_belongs_to()
     {
         if (!OperatingSystem.IsWindows())
@@ -358,9 +452,12 @@ public sealed class LegacyCleanupTests : IDisposable
 
         public Exception? Throws { get; init; }
 
+        public Action? OnCall { get; init; }
+
         public async Task UnpairAsync(CancellationToken cancellationToken)
         {
             Calls++;
+            OnCall?.Invoke();
             CredentialSent = (await Store!.LoadCredentialAsync(cancellationToken))?.Reveal();
             if (Throws is not null)
             {

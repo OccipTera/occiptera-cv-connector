@@ -11,10 +11,11 @@ namespace OccipLab.Connector.Cli.Legacy;
 
 /// <summary>
 /// Removes the earlier install's data folder after the new one is in place, and revokes its machine credential on the way (best effort).
-/// The folder is not trusted: the root is never followed when it is a link, the credential is read only when the folder's owner is SYSTEM,
-/// Administrators or the old service and the file is a plain small file, and it is sent only to the address built into this program, never to
-/// one read from disk. Whatever the outcome of the call, the files go, credential first, then everything including the logs. Every outcome is
-/// written as a line that holds no secret.
+/// The folder is not trusted: the root is never followed when it is a link (only the link is removed), and when its owner is not SYSTEM,
+/// Administrators or the old service nothing is read, sent or deleted and the command fails so the leftover stays visible. For a trusted root the
+/// credential is read only from a plain small file under a real config folder, opened once and held exclusively, and is sent only to the address built
+/// into this program, never to one read from disk. Whatever the outcome of the call, the files then go, credential first, then everything including
+/// the logs. Every outcome is written as a line that holds no secret.
 /// </summary>
 public sealed class LegacyCleanup(
     string root,
@@ -65,11 +66,31 @@ public sealed class LegacyCleanup(
             return linkLeft == 0 ? ExitCodes.Ok : ExitCodes.Failed;
         }
 
-        log(await TryRevokeAsync(cancellationToken).ConfigureAwait(false));
+        if (!trustedOwner(root))
+        {
+            log("The earlier install's data folder was not removed: its owner is not SYSTEM, Administrators or the old service, so nothing in it was read or sent. "
+                + "Find out who created it, then remove it as an administrator.");
+            return ExitCodes.Failed;
+        }
+
+        try
+        {
+            log(await TryRevokeAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Whatever goes wrong with the revoke, the files must still go; the type is logged, never the message (it could hold a secret).
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            log($"The earlier credential was not revoked here: an unexpected error ({ex.GetType().Name}). Remove the machine in the web app.");
+        }
 
         var config = Path.Combine(root, "config");
         var credential = Path.Combine(config, "credential.bin");
-        if (!IsLink(config) && !DataFolderCleaner.RemoveEntry(credential))
+        if (!IsUnsafe(config) && !DataFolderCleaner.RemoveEntry(credential))
         {
             log("The earlier credential file could not be removed.");
         }
@@ -93,14 +114,9 @@ public sealed class LegacyCleanup(
             return skipped + "this copy has no real API address. Remove the machine in the web app.";
         }
 
-        if (!trustedOwner(root))
-        {
-            return skipped + "the folder's owner is not trusted, so its contents were not read. Remove the machine in the web app.";
-        }
-
         var config = Path.Combine(root, "config");
         var credentialPath = Path.Combine(config, "credential.bin");
-        if (IsLink(config) || !IsPlainFile(credentialPath, MaxCredentialBytes))
+        if (IsUnsafe(config) || !IsPlainFile(credentialPath, MaxCredentialBytes))
         {
             return skipped + "there is no plain credential file.";
         }
@@ -115,7 +131,18 @@ public sealed class LegacyCleanup(
         byte[]? plain = null;
         try
         {
-            blob = await File.ReadAllBytesAsync(credentialPath, cancellationToken).ConfigureAwait(false);
+            // Opened once and held exclusively: what was checked is what is read, and nothing can swap it in between.
+            await using (var stream = new FileStream(credentialPath, FileMode.Open, FileAccess.Read, FileShare.None, 4096, useAsync: true))
+            {
+                if (stream.Length is <= 0 or > MaxCredentialBytes)
+                {
+                    return skipped + "there is no plain credential file.";
+                }
+
+                blob = new byte[(int)stream.Length];
+                await stream.ReadExactlyAsync(blob, cancellationToken).ConfigureAwait(false);
+            }
+
             try
             {
                 plain = protector.Unprotect(blob);
@@ -226,15 +253,21 @@ public sealed class LegacyCleanup(
         }
     }
 
-    private static bool IsLink(string path)
+    /// <summary>True when the folder is a link, is not a folder, or cannot be inspected; a folder that is not there is not unsafe (there is nothing in it to read).</summary>
+    private static bool IsUnsafe(string path)
     {
         try
         {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            var attributes = File.GetAttributes(path);
+            return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return true;
         }
     }
 

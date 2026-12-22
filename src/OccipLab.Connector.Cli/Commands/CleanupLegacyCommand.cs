@@ -43,7 +43,7 @@ public sealed class CleanupLegacyCommand : Command
             Defaults.ApiBaseUrl,
             CreateApi,
             new LegacyDpapiProtector(),
-            path => DataFolderSecurity.IsTrustedOwner(path, serviceSid),
+            path => DataFolderSecurity.IsRootOwnerTrusted(path, serviceSid),
             IsAdministrator,
             context.Write);
         return cleanup.RunAsync(cancellationToken);

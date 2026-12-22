@@ -179,6 +179,7 @@ public static class DataFolderCleaner
     {
         try
         {
+            File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly); // a read-only folder cannot be deleted
             Directory.Delete(path, recursive: false);
             return true;
         }
