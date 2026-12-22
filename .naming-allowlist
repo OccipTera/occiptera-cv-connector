@@ -15,3 +15,9 @@
 # the DPAPI entropy of the stored credential, kept for good (changing it would make every stored credential unreadable)
 ^src/OccipLab\.Connector\.Platform/Storage/FileSecretStore\.cs:[0-9]+:.*FoundryConnector\.credential\.v1
 ^tests/OccipLab\.Connector\.Core\.Tests/ContractNamesTests\.cs:[0-9]+:.*FoundryConnector\.credential\.v1
+
+# the earlier install's folder and program, searched for by the MSI's rollback action (#412), and its names in the legacy-upgrade check; both go when the legacy upgrade path is retired
+^installer/OccipLab\.Connector\.Installer/Product\.wxs:[0-9]+:.*Foundry Connector
+^installer/OccipLab\.Connector\.Installer/Product\.wxs:[0-9]+:.*foundry-connector\.exe
+^\.github/workflows/installer\.yml:[0-9]+:.*[Ff]oundry
+^build/check-legacy-upgrade\.ps1:[0-9]+:.*[Ff]oundry

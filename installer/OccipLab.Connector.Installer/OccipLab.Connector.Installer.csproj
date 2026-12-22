@@ -12,6 +12,10 @@
     <!-- The connector is 64-bit only. Without this the package is 32-bit: it installs under Program Files (x86) and its registry values
          (the tray at logon, the PATH) land in the 32-bit view of the registry. -->
     <InstallerPlatform>x64</InstallerPlatform>
+    <!-- ICE63 warns of any action between InstallInitialize and RemoveExistingProducts. The one there is RollbackLegacyService (Product.wxs): it
+         is a rollback-only action that has to sit in the script before the removal of the earlier product, so that Windows Installer has put
+         that product's files back by the time it runs. It does nothing during a good install. -->
+    <SuppressIces>ICE63</SuppressIces>
     <!-- The version the MSI carries comes from the build (build/publish.ps1 passes -p:Version=...);
          a hand build is 0.1.0, as the rest of the solution. -->
     <Version Condition="'$(Version)' == ''">0.1.0</Version>
