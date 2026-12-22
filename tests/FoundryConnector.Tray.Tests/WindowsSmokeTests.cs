@@ -182,7 +182,7 @@ public sealed class WindowsSmokeTests
         using var theme = new ThemeService(new MemoryStore(ThemePreference.Light), new FakeSystem(), ThemeResources.Apply);
 
         var brush = (SolidColorBrush)app.FindResource("Surface");
-        Assert.Equal(Color.FromRgb(0xF6, 0xF7, 0xF9), brush.Color);
+        Assert.Equal(Color.FromRgb(0xFF, 0xFF, 0xFF), brush.Color);
         foreach (var key in new[] { "ThemedWindow", "PrimaryButton", "DangerButton", "IconButton", "LinkButton", "ToggleSwitch", "StripedProgressBar", "IndeterminateProgressBar", "Card", "Pill", "NoticeBand", "InputBox" })
         {
             Assert.NotNull(app.FindResource(key));
@@ -206,7 +206,7 @@ public sealed class WindowsSmokeTests
         foreach (var preference in new[] { ThemePreference.Light, ThemePreference.Dark })
         {
             theme.SetPreference(preference);
-            var expected = preference == ThemePreference.Dark ? Color.FromRgb(0x14, 0x16, 0x1C) : Color.FromRgb(0xF6, 0xF7, 0xF9);
+            var expected = preference == ThemePreference.Dark ? Color.FromRgb(0x0B, 0x10, 0x23) : Color.FromRgb(0xFF, 0xFF, 0xFF);
             Assert.Equal(expected, ((SolidColorBrush)app.FindResource("Surface")).Color);
 
             var flyout = new TrayFlyoutWindow();

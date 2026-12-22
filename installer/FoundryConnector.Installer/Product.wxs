@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The Windows installer of the Foundry Connector (Q33, 04 section 2a): one per-machine MSI.
+  The Windows installer of the OccipLab Connector (Q33, 04 section 2a): one per-machine MSI.
 
   The MSI copies the files and does the machine setup through the connector's own commands, so the
   installer and a hand install share one code path. The setup commands are type 18 custom actions
@@ -22,7 +22,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
-  <Package Name="Foundry Connector"
+  <Package Name="OccipLab Connector"
            Language="1033"
            Manufacturer="OccipTera"
            UpgradeCode="6F2C4A8E-9B3D-4E7A-B516-2C8D0E4F1A93"
@@ -31,7 +31,7 @@
            Compressed="yes">
 
     <MajorUpgrade AllowDowngrades="no"
-                  DowngradeErrorMessage="A newer version of the Foundry Connector is already installed." />
+                  DowngradeErrorMessage="A newer version of the OccipLab Connector is already installed." />
 
     <MediaTemplate EmbedCab="yes" />
 
@@ -43,18 +43,18 @@
     <Icon Id="AppIcon.ico" SourceFile="$(var.AppIconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
 
-    <Feature Id="Complete" Title="Foundry Connector" Level="1" Display="expand" ConfigurableDirectory="APPLICATION_FOLDER">
+    <Feature Id="Complete" Title="OccipLab Connector" Level="1" Display="expand" ConfigurableDirectory="APPLICATION_FOLDER">
       <ComponentGroupRef Id="ConnectorFiles" />
     </Feature>
 
     <UI>
       <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="APPLICATION_FOLDER" />
 
-      <!-- The finish page's "Open Foundry Connector" checkbox, ticked by default: it launches the
+      <!-- The finish page's "Open OccipLab Connector" checkbox, ticked by default: it launches the
            tray, which opens the first-run window while the machine is not paired. A second start
            finds the tray's mutex and does nothing. The checkbox state is a property, so the launch
            (a commit-phase action) is scheduled in the execute sequence on that property. -->
-      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Foundry Connector" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open OccipLab Connector" />
       <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     </UI>
 
@@ -151,7 +151,7 @@
       <Component Id="StartMenuEntry" Guid="{8C1D2E3F-4A5B-6C7D-8E9F-0A1B2C3D4E5F}" KeyPath="no">
         <Shortcut Id="StartMenuShortcut"
                   Directory="ProgramMenuFolder"
-                  Name="Foundry Connector"
+                  Name="OccipLab Connector"
                   Target="[APPLICATION_FOLDER]FoundryConnector.Tray.exe"
                   Arguments="--open"
                   Icon="AppIcon.ico"

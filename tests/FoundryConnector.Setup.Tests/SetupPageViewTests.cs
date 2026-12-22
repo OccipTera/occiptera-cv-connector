@@ -142,7 +142,7 @@ public sealed class SetupPageViewTests
             Click(page, "LinkButton");
             Click(page, "PrimaryButton");
             Assert.Equal(["left", "link", "primary"], clicks);
-            Assert.Equal("Install Foundry Connector", Text(page, "TitleText"));
+            Assert.Equal("Install OccipLab Connector", Text(page, "TitleText"));
             Assert.Equal(Visibility.Collapsed, Find<Button>(page, "SecondaryButton").Visibility);
             Assert.Equal(Visibility.Collapsed, Find<TextBlock>(page, "NoteText").Visibility);
 

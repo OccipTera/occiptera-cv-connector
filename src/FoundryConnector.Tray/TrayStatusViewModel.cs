@@ -41,7 +41,7 @@ public sealed record TrayMenu(
 public sealed class TrayStatusViewModel
 {
     /// <summary>The name the tray uses in its tooltip and its windows.</summary>
-    public const string AppTitle = "Foundry Connector";
+    public const string AppTitle = "OccipLab Connector";
 
     /// <summary>The state line of the menu, in words.</summary>
     public string StateLabel { get; }

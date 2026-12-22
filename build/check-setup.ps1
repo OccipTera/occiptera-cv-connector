@@ -4,7 +4,7 @@
 #                         -OldMsi build/FoundryConnector-0.0.1.msi -LogDir build/logs
 #
 # It INSTALLS the connector (a service, files under Program Files and ProgramData) and removes it again: run it only on a throw-away machine
-# such as the installer workflow's windows-latest runner, elevated, with no Foundry Connector installed. It stops at the first failed check.
+# such as the installer workflow's windows-latest runner, elevated, with no OccipLab Connector installed. It stops at the first failed check.
 #
 # Scenarios, every one with the setup.exe's own quiet mode and a log file in -LogDir:
 #   1. install the older setup.exe              -> one Apps and features entry at the older version, service running
@@ -36,7 +36,7 @@ $marker = Join-Path $dataDir "upgrade-marker.txt"
 # The entries Windows lists for the product, in both registry views (the Burn engine is 32-bit, the MSI 64-bit).
 function Get-ConnectorEntries {
     $keys = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*")
-    Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq "Foundry Connector" }
+    Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq "OccipLab Connector" }
 }
 
 # Apps and features hides an entry marked SystemComponent: the MSI, when it is installed by the setup.exe, is one of those.
@@ -60,7 +60,7 @@ function Invoke-Setup([string]$Exe, [string]$Switches, [string]$LogName) {
 
 function Assert-Installed([string]$Version, [string]$What) {
     $entries = Get-VisibleEntries
-    if ($entries.Count -ne 1) { throw "$What : Apps and features shows $($entries.Count) Foundry Connector entries, expected one" }
+    if ($entries.Count -ne 1) { throw "$What : Apps and features shows $($entries.Count) OccipLab Connector entries, expected one" }
     if ($entries[0].DisplayVersion -ne $Version) { throw "$What : the entry is version $($entries[0].DisplayVersion), expected $Version" }
     if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "$What : the service is not running" }
     if (-not (Test-Path (Join-Path $programDir "foundry-connector.exe"))) { throw "$What : the program is not in $programDir" }
@@ -70,7 +70,7 @@ function Assert-Installed([string]$Version, [string]$What) {
 }
 
 function Assert-Removed([string]$What) {
-    if (@(Get-ConnectorEntries).Count -ne 0) { throw "$What : an entry for Foundry Connector is still registered" }
+    if (@(Get-ConnectorEntries).Count -ne 0) { throw "$What : an entry for OccipLab Connector is still registered" }
     if (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue) { throw "$What : the service is still there" }
     if (Test-Path $programDir) { throw "$What : the program folder is still there" }
     # Nothing is left except the logs: the credential, caches and layers are gone, the logs stay.
@@ -82,7 +82,7 @@ function Assert-Removed([string]$What) {
 }
 
 if (@(Get-ConnectorEntries).Count -ne 0 -or (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue)) {
-    throw "Foundry Connector is already installed on this machine; this check needs a clean one"
+    throw "OccipLab Connector is already installed on this machine; this check needs a clean one"
 }
 
 # 1 and 2: setup.exe, then the newer setup.exe.

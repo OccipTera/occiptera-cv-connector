@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:FoundryConnector.Tray.Controls"
         Style="{StaticResource ThemedWindow}"
-        Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        Title="OccipLab Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
         Width="900" Height="640" MinWidth="640" MinHeight="480" WindowStartupLocation="CenterScreen"
-        AutomationProperties.Name="Foundry Connector">
+        AutomationProperties.Name="OccipLab Connector">
   <Window.Resources>
     <!-- The two halves of the split "Pause new work" button: flat, so the joined box around them draws the border and the corners. -->
     <Style x:Key="SplitHalf" TargetType="Button">
@@ -168,7 +168,7 @@
 
     <StackPanel x:Name="Hero" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="120,0,120,40" Visibility="Collapsed">
       <Image Source="pack://application:,,,/FoundryConnector.Tray;component/Assets/app-icon.png" Width="88" Height="88" RenderOptions.BitmapScalingMode="HighQuality"
-             AutomationProperties.Name="Foundry Connector icon" HorizontalAlignment="Center" />
+             AutomationProperties.Name="OccipLab Connector icon" HorizontalAlignment="Center" />
       <TextBlock Text="Pair this computer" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,6" />
       <TextBlock Text="Pair this computer with your Foundry account to run jobs on its GPU." Style="{StaticResource Muted}" TextAlignment="Center" MaxWidth="440" Margin="0,0,0,16" />
       <Border x:Name="HeroGpu" HorizontalAlignment="Center" CornerRadius="6" Padding="14,9" Background="{DynamicResource AccentSoft}" Visibility="Collapsed">

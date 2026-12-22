@@ -43,7 +43,7 @@ public sealed class SetupViewModelTests
         var view = Fresh();
 
         Assert.Equal(SetupPage.Welcome, view.Page);
-        Assert.Equal("Install Foundry Connector", view.Title);
+        Assert.Equal("Install OccipLab Connector", view.Title);
         Assert.Equal("Runs your Foundry GPU jobs on this computer, in the background.", view.Body);
         Assert.Equal("Cancel", view.LeftLabel);
         Assert.Equal("Options", view.LinkLabel);
@@ -60,7 +60,7 @@ public sealed class SetupViewModelTests
         var view = Fresh("0.4.0");
 
         Assert.Equal(SetupPage.WelcomeUpdate, view.Page);
-        Assert.Equal("Update Foundry Connector to 0.5.0", view.Title);
+        Assert.Equal("Update OccipLab Connector to 0.5.0", view.Title);
         Assert.Equal("Version 0.4.0 is installed. Your settings and your pairing are kept.", view.Body);
         Assert.Equal("Cancel", view.LeftLabel);
         Assert.Null(view.LinkLabel);
@@ -141,7 +141,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal(SetupOperation.Install, view.Operation);
-        Assert.Equal("Installing Foundry Connector", view.Title);
+        Assert.Equal("Installing OccipLab Connector", view.Title);
         Assert.Equal(string.Empty, view.Body);
         Assert.Null(view.PrimaryLabel);
         Assert.Equal("Cancel", view.LeftLabel);
@@ -172,7 +172,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal(SetupOperation.Update, view.Operation);
-        Assert.Equal("Updating Foundry Connector", view.Title);
+        Assert.Equal("Updating OccipLab Connector", view.Title);
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class SetupViewModelTests
         view.Cancel();
 
         Assert.Equal(SetupPage.Welcome, view.Page);
-        Assert.Equal("Install Foundry Connector", view.Title);
+        Assert.Equal("Install OccipLab Connector", view.Title);
         Assert.Equal("Install", view.PrimaryLabel);
         Assert.Equal("Options", view.LinkLabel);
         Assert.True(view.CanCancel);
@@ -219,7 +219,7 @@ public sealed class SetupViewModelTests
         view.Done(new SetupResult(0, false, null));
 
         Assert.Equal(SetupPage.Finished, view.Page);
-        Assert.Equal("Foundry Connector is installed", view.Title);
+        Assert.Equal("OccipLab Connector is installed", view.Title);
         Assert.Equal(
             "One step left: pair this computer with your Foundry account, using the code shown in the web app under Settings › My machines.",
             view.Body);
@@ -299,7 +299,7 @@ public sealed class SetupViewModelTests
 
         view.Retry();
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal("Installing Foundry Connector", view.Title);
+        Assert.Equal("Installing OccipLab Connector", view.Title);
     }
 
     [Fact]
@@ -325,7 +325,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal(SetupOperation.Uninstall, view.Operation);
-        Assert.Equal("Removing Foundry Connector", view.Title);
+        Assert.Equal("Removing OccipLab Connector", view.Title);
 
         view.Retry();
         Assert.Equal(SetupPage.Progress, view.Page);
@@ -358,7 +358,7 @@ public sealed class SetupViewModelTests
         var view = Fresh("0.5.0");
 
         Assert.Equal(SetupPage.Maintenance, view.Page);
-        Assert.Equal("Foundry Connector", view.Title);
+        Assert.Equal("OccipLab Connector", view.Title);
         Assert.Equal("Version 0.5.0 is installed.", view.Body);
         Assert.Equal("Repair puts back any missing files. Uninstall removes the connector from this computer.", view.Note);
         Assert.Equal("Close", view.LeftLabel);
@@ -375,7 +375,7 @@ public sealed class SetupViewModelTests
 
         Assert.Equal(SetupPage.Progress, view.Page);
         Assert.Equal(SetupOperation.Repair, view.Operation);
-        Assert.Equal("Repairing Foundry Connector", view.Title);
+        Assert.Equal("Repairing OccipLab Connector", view.Title);
     }
 
     [Fact]
@@ -384,13 +384,13 @@ public sealed class SetupViewModelTests
         var view = Fresh("0.5.0");
         view.Uninstall();
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal("Removing Foundry Connector", view.Title);
-        Assert.Equal("Removing Foundry Connector...", view.StepText);
+        Assert.Equal("Removing OccipLab Connector", view.Title);
+        Assert.Equal("Removing OccipLab Connector...", view.StepText);
 
         view.Done(new SetupResult(0, false, null));
 
         Assert.Equal(SetupPage.Removed, view.Page);
-        Assert.Equal("Foundry Connector was removed", view.Title);
+        Assert.Equal("OccipLab Connector was removed", view.Title);
         Assert.Equal(@"Its logs are kept in C:\ProgramData\FoundryConnector\logs.", view.Body);
         Assert.Null(view.LeftLabel);
         Assert.Equal("Version 0.5.0", view.Footer);
@@ -405,7 +405,7 @@ public sealed class SetupViewModelTests
         view.Start(new SetupStart("0.5.0", "0.4.0", true, false, false, DefaultFolder));
 
         Assert.Equal(SetupPage.NewerInstalled, view.Page);
-        Assert.Equal("A newer version of the Foundry Connector is already installed.", view.Title);
+        Assert.Equal("A newer version of the OccipLab Connector is already installed.", view.Title);
         Assert.Equal("Installed: 0.5.0. This setup is 0.4.0, so nothing was changed.", view.Body);
         Assert.Null(view.LeftLabel);
         Assert.Equal("Version 0.4.0", view.Footer);
@@ -421,7 +421,7 @@ public sealed class SetupViewModelTests
         view.Done(new SetupResult(1638, false, null));
 
         Assert.Equal(SetupPage.NewerInstalled, view.Page);
-        Assert.Equal("A newer version of the Foundry Connector is already installed.", view.Title);
+        Assert.Equal("A newer version of the OccipLab Connector is already installed.", view.Title);
         Assert.Equal("This setup is 0.5.0, so nothing was changed.", view.Body);
     }
 
@@ -432,8 +432,8 @@ public sealed class SetupViewModelTests
         view.Start(new SetupStart("0.5.0", "0.5.0", false, true, false, DefaultFolder));
 
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal("Removing Foundry Connector", view.Title);
-        Assert.Equal("Removing Foundry Connector...", view.StepText);
+        Assert.Equal("Removing OccipLab Connector", view.Title);
+        Assert.Equal("Removing OccipLab Connector...", view.StepText);
         Assert.Equal("Cancel", view.LeftLabel);
         Assert.True(view.CanCancel);
     }
@@ -445,7 +445,7 @@ public sealed class SetupViewModelTests
         view.Start(new SetupStart("0.5.0", "0.5.0", false, false, true, DefaultFolder));
 
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal("Repairing Foundry Connector", view.Title);
+        Assert.Equal("Repairing OccipLab Connector", view.Title);
         Assert.Equal("Preparing...", view.StepText);
     }
 
@@ -458,8 +458,8 @@ public sealed class SetupViewModelTests
         view.FilesInUse();
 
         Assert.Equal(SetupPage.FilesInUse, view.Page);
-        Assert.Equal("Foundry Connector is open", view.Title);
-        Assert.Equal("Foundry Connector is open. Setup will close it and start it again.", view.Body);
+        Assert.Equal("OccipLab Connector is open", view.Title);
+        Assert.Equal("OccipLab Connector is open. Setup will close it and start it again.", view.Body);
         Assert.Equal(string.Empty, view.Note);
         Assert.Equal("Cancel", view.LeftLabel);
         Assert.True(view.CanCancel);
@@ -481,7 +481,7 @@ public sealed class SetupViewModelTests
         view.ContinueAfterFilesInUse();
 
         Assert.Equal(SetupPage.Progress, view.Page);
-        Assert.Equal("Updating Foundry Connector", view.Title);
+        Assert.Equal("Updating OccipLab Connector", view.Title);
         Assert.Equal(45, view.Percent);
         Assert.Equal("Installing files...", view.StepText);
         Assert.True(view.CanCancel);

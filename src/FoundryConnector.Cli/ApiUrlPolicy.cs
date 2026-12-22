@@ -9,7 +9,7 @@ public static class ApiUrlPolicy
 {
     /// <summary>What the person sees when this copy has no real API address (the window and the tray show it as is).</summary>
     public const string NoAddressMessage =
-        "This copy of Foundry Connector has no API address. Install the current version from the web app's Add a machine dialog.";
+        "This copy of OccipLab Connector has no API address. Install the current version from the web app's Add a machine dialog.";
 
     /// <summary>True for an address that can never be reached: the placeholder the build keeps when it was given no address (a host under <c>.example</c>).</summary>
     public static bool IsPlaceholder(string? url) =>

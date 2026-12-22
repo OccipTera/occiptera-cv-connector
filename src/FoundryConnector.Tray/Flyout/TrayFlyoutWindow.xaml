@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource ThemedWindow}"
-        Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        Title="OccipLab Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         ShowInTaskbar="False" Topmost="True" SizeToContent="WidthAndHeight" ShowActivated="True"
-        AutomationProperties.Name="Foundry Connector tray menu">
+        AutomationProperties.Name="OccipLab Connector tray menu">
   <Window.Resources>
     <!-- One row: 36 high, icon, words, an optional note on the right. -->
     <Style x:Key="FlyoutRow" TargetType="Button">

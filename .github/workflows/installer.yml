@@ -78,6 +78,7 @@ jobs:
           # The service: on its virtual account, delayed auto start, restart on failure.
           $config = sc.exe qc FoundryConnector | Out-String
           if ($config -notmatch 'NT SERVICE\\FoundryConnector') { throw "the service is not on its virtual account" }
+          if ($config -notmatch 'DISPLAY_NAME\s*:\s*OccipLab Connector') { throw "the service display name is not OccipLab Connector after the upgrade" }
           if ($config -notmatch 'AUTO_START\s+\(DELAYED\)') { throw "the service is not delayed auto start" }
           $failure = sc.exe qfailure FoundryConnector | Out-String
           if ($failure -notmatch 'restart') { throw "the service has no restart actions" }

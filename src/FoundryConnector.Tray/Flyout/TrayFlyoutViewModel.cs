@@ -176,7 +176,7 @@ public sealed class TrayFlyoutViewModel
         var entries = new List<FlyoutEntry>
         {
             Row(new FlyoutItem(FlyoutAction.Pair, "Pair this computer", "unplug", Emphasis: true)),
-            Row(new FlyoutItem(FlyoutAction.OpenWindow, "Open Foundry Connector", "app")),
+            Row(new FlyoutItem(FlyoutAction.OpenWindow, "Open OccipLab Connector", "app")),
             FlyoutEntry.Separator,
         };
         AddLogsAndChecks(entries, view.Menu);
@@ -230,7 +230,7 @@ public sealed class TrayFlyoutViewModel
         }
     }
 
-    private static FlyoutItem Open() => new(FlyoutAction.OpenWindow, "Open Foundry Connector", "app", Emphasis: true);
+    private static FlyoutItem Open() => new(FlyoutAction.OpenWindow, "Open OccipLab Connector", "app", Emphasis: true);
 
     private static FlyoutItem Quit() => new(FlyoutAction.Quit, "Exit", null, Muted: true);
 

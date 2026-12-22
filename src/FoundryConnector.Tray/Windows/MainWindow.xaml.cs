@@ -256,7 +256,7 @@ public partial class MainWindow : Window
         AccountText.Text = view.Header.Account;
         StatePill.Visibility = Visibility.Visible;
         AccountText.Visibility = Visibility.Visible;
-        Title = $"{view.Header.MachineName} - Foundry Connector";
+        Title = $"{view.Header.MachineName} - OccipLab Connector";
 
         DownloadsButton.Visibility = hero ? Visibility.Collapsed : Visibility.Visible;
         DownloadsButton.IsEnabled = view.DownloadsEnabled;

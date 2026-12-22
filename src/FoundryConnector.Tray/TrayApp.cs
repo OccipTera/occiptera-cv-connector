@@ -249,8 +249,8 @@ public sealed class TrayApp : IDisposable
         if (await RunMayBeGoingAsync())
         {
             var confirmed = ConfirmWindow.Ask(
-                _theme, null, "Exit Foundry Connector?",
-                "A job is running on this computer. Exiting stops it and marks it as stopped by you; the web app offers to run it again. Foundry Connector stays off until you open it again.",
+                _theme, null, "Exit OccipLab Connector?",
+                "A job is running on this computer. Exiting stops it and marks it as stopped by you; the web app offers to run it again. OccipLab Connector stays off until you open it again.",
                 "Exit", danger: true, glyph: "cstop");
             if (!confirmed)
             {

@@ -324,7 +324,7 @@ internal sealed class SetupFlow
     }
 
     /// <summary>
-    /// The engine found Foundry Connector's files in use (the tray runs during an update). Unattended runs answer with "close and continue" at once; with a
+    /// The engine found OccipLab Connector's files in use (the tray runs during an update). Unattended runs answer with "close and continue" at once; with a
     /// window the files-in-use page asks, and the answer goes back when the person presses Continue (true) or Cancel (false).
     /// </summary>
     public void FilesInUse(Action<bool> answer)

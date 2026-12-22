@@ -38,7 +38,7 @@ internal sealed record SetupMode(SetupDisplay Display, SetupRequest Request)
 /// <summary>What <c>/?</c> says: the switches setup understands (the engine's own, which this program honours).</summary>
 internal static class SetupUsage
 {
-    public const string Title = "Foundry Connector Setup";
+    public const string Title = "OccipLab Connector Setup";
 
     public const string Text =
         "FoundryConnectorSetup.exe [/quiet | /passive] [/repair | /uninstall] [/log <file>]\n\n"

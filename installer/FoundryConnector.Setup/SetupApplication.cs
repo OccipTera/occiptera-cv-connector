@@ -53,7 +53,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
     protected override void Run()
     {
         var engine = _engine ?? throw new InvalidOperationException("The engine is not ready.");
-        engine.Log(LogLevel.Standard, $"Foundry Connector setup {_detection.ThisVersion}: display {_mode.Display}, request {_mode.Request}.");
+        engine.Log(LogLevel.Standard, $"OccipLab Connector setup {_detection.ThisVersion}: display {_mode.Display}, request {_mode.Request}.");
 
         // The engine's hand-over runs on a thread that is already in the multithreaded apartment; WPF needs its own single-threaded one.
         var ui = new Thread(() =>
@@ -69,7 +69,7 @@ internal sealed class SetupApplication : BootstrapperApplication, ISetupEngine
             }
         })
         {
-            Name = "Foundry Connector setup window",
+            Name = "OccipLab Connector setup window",
         };
         ui.SetApartmentState(ApartmentState.STA);
         ui.Start();

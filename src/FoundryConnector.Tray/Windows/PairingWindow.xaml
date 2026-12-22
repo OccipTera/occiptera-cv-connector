@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:FoundryConnector.Tray.Controls"
         Style="{StaticResource ThemedWindow}"
-        Title="Foundry Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
+        Title="OccipLab Connector" Icon="pack://application:,,,/FoundryConnector.Tray;component/Assets/app.ico"
         Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen">
   <Grid>
     <Grid.RowDefinitions>

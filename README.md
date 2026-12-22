@@ -1,6 +1,6 @@
 # occiptera-cv-connector
 
-The Foundry Connector: a small program a user installs on their own computer so CV Foundry can run tracking, re-anchoring and
+The OccipLab Connector: a small program a user installs on their own computer so OccipLab can run tracking, re-anchoring and
 training on their NVIDIA GPU instead of the cloud. It pairs once with a code from the web app, then only ever calls out to the
 API over HTTPS (nothing connects in), takes the work the API gives it, runs it in a sandboxed worker process from a signed
 runtime bundle, and reports back. The results land in the app exactly as if the cloud had run them.
@@ -29,14 +29,14 @@ Exit codes: 0 ok, 1 a failed check or operation, 2 wrong usage, 3 the service is
 Normal users do not use the command line: the MSI installs the service, the tray (an icon by the clock) and the first-run window, and
 pairing is pasting the code there.
 
-### The Foundry Connector window
+### The OccipLab Connector window
 
-Click the tray icon and choose **Open Foundry Connector** (or start it from the Start menu) to manage this computer. The window shows its state in words
+Click the tray icon and choose **Open OccipLab Connector** (or start it from the Start menu) to manage this computer. The window shows its state in words
 (Idle, Busy, Preparing, Paused, Needs attention, Not paired, Service not running) and refreshes every second while it is open. Closing it keeps the tray.
 
 **Exit** (the last entry of the tray menu) ends the whole connector: the tray closes and the service stops. Any person signed in at the computer may use it. A
 running job asks first; it then ends as stopped by you (the web app offers to run it again). The service stays stopped, and a clean stop is not a failure, so
-Windows does not restart it. Opening Foundry Connector again (the Start menu entry) starts the service; Windows asks for an administrator once, because only an
+Windows does not restart it. Opening OccipLab Connector again (the Start menu entry) starts the service; Windows asks for an administrator once, because only an
 administrator may start a service. If the prompt is refused the window opens and its **Start it** button asks again.
 
 - **Not paired:** the window offers **Pair** (the pairing code from the web app's My machines) and **Run checks**.

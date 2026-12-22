@@ -289,7 +289,7 @@ public sealed class MainWindowViewModelTests
         Assert.Equal("Desk PC", view.Header.MachineName);
         Assert.Equal("Service not running", view.Header.StateWord);
         Assert.Equal("down", view.Header.IconKey);
-        Assert.Equal("Foundry Connector", view.Header.Account);
+        Assert.Equal("OccipLab Connector", view.Header.Account);
         Assert.False(view.CanPause);
         Assert.False(view.CanResume);
         Assert.False(view.DownloadsEnabled);

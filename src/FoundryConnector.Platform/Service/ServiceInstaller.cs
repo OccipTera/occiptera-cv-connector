@@ -35,8 +35,8 @@ public static class ScCommands
         return
         [
             // A virtual account needs no password; delayed automatic start keeps it out of the way of the boot.
-            ["create", ServiceName, "binPath=", $"\"{executablePath}\" run --service", "start=", "delayed-auto", "obj=", Account, "DisplayName=", "Foundry Connector"],
-            ["description", ServiceName, "Runs CV Foundry work on this computer's NVIDIA GPU. It only ever connects out to your account."],
+            ["create", ServiceName, "binPath=", $"\"{executablePath}\" run --service", "start=", "delayed-auto", "obj=", Account, "DisplayName=", "OccipLab Connector"],
+            ["description", ServiceName, "Runs OccipLab work on this computer's NVIDIA GPU. It only ever connects out to your account."],
             // Restart after a failure: quickly twice, then after five minutes; the count resets after a day.
             ["failure", ServiceName, "reset=", "86400", "actions=", "restart/60000/restart/60000/restart/300000"],
             // The service gets its own SID, which is what the data folder's access list names.
