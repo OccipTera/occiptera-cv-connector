@@ -269,9 +269,9 @@ public sealed class InstallFolderRuleTests
 
     [Theory]
     [InlineData(@"C:\Program Files\Foundry Connector", @"C:\Program Files\Foundry Connector")]
-    [InlineData(@"  C:\Program Files\Apps\Foundry\  ", @"C:\Program Files\Apps\Foundry")]
-    [InlineData("C:/Program Files/Foundry", @"C:\Program Files\Foundry")]
-    [InlineData(@"c:\program files\Foundry", @"c:\program files\Foundry")]
+    [InlineData(@"  C:\Program Files\Apps\OccipLab\  ", @"C:\Program Files\Apps\OccipLab")]
+    [InlineData("C:/Program Files/OccipLab", @"C:\Program Files\OccipLab")]
+    [InlineData(@"c:\program files\OccipLab", @"c:\program files\OccipLab")]
     public void A_full_local_folder_is_accepted_without_a_trailing_separator(string typed, string expected)
     {
         Assert.Equal(expected, InstallFolderRule.Normalize(typed, Roots));
@@ -283,21 +283,21 @@ public sealed class InstallFolderRuleTests
     [InlineData("   ")]
     [InlineData(@"C:\")]
     [InlineData(@"C:")]
-    [InlineData(@"Foundry")]
-    [InlineData(@"..\Foundry")]
-    [InlineData(@"\\server\share\Foundry")]
-    [InlineData(@"\\?\C:\Foundry")]
-    [InlineData(@"C:\Apps\..\Foundry")]
-    [InlineData(@"C:\Apps\.\Foundry")]
-    [InlineData(@"C:\Apps\\Foundry")]
+    [InlineData(@"OccipLab")]
+    [InlineData(@"..\OccipLab")]
+    [InlineData(@"\\server\share\OccipLab")]
+    [InlineData(@"\\?\C:\OccipLab")]
+    [InlineData(@"C:\Apps\..\OccipLab")]
+    [InlineData(@"C:\Apps\.\OccipLab")]
+    [InlineData(@"C:\Apps\\OccipLab")]
     [InlineData("C:\\Apps\\Fou\"ndry")]
     [InlineData(@"C:\Apps\Fou;ndry")]
     [InlineData(@"C:\Apps\Fou[ndry]")]
     [InlineData(@"C:\Apps\%TEMP%")]
     [InlineData(@"C:\Apps\Fou*ndry")]
-    [InlineData(@"C:\Apps\Foundry.")]
-    [InlineData(@"C:\Apps\C:\Foundry")]
-    [InlineData(@"1:\Foundry")]
+    [InlineData(@"C:\Apps\OccipLab.")]
+    [InlineData(@"C:\Apps\C:\OccipLab")]
+    [InlineData(@"1:\OccipLab")]
     public void Anything_else_is_refused(string? typed)
     {
         Assert.Null(InstallFolderRule.Normalize(typed, Roots));
@@ -315,8 +315,8 @@ public sealed class LaunchesTests
     [Fact]
     public void The_tray_is_started_from_the_install_folder_with_no_argument_or_with_pair()
     {
-        Assert.Equal(new ProcessSpec(@"C:\Apps\Foundry\FoundryConnector.Tray.exe", string.Empty), SetupLaunches.Tray(@"C:\Apps\Foundry", pair: false));
-        Assert.Equal(new ProcessSpec(@"C:\Apps\Foundry\FoundryConnector.Tray.exe", "--pair"), SetupLaunches.Tray(@"C:\Apps\Foundry", pair: true));
+        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\FoundryConnector.Tray.exe", string.Empty), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: false));
+        Assert.Equal(new ProcessSpec(@"C:\Apps\OccipLab\FoundryConnector.Tray.exe", "--pair"), SetupLaunches.Tray(@"C:\Apps\OccipLab", pair: true));
     }
 
     [Fact]

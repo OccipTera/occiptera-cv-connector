@@ -262,8 +262,8 @@ public sealed class FolderInProgramFilesTests
     private static readonly string[] TwoRoots = [@"C:\Program Files", @"C:\Program Files (x86)"];
 
     [Theory]
-    [InlineData(@"C:\Program Files\Foundry")]
-    [InlineData(@"c:\PROGRAM FILES\Deep\Er\Foundry")]
+    [InlineData(@"C:\Program Files\OccipLab")]
+    [InlineData(@"c:\PROGRAM FILES\Deep\Er\OccipLab")]
     public void A_folder_inside_program_files_is_accepted_whatever_its_case(string folder)
     {
         Assert.NotNull(InstallFolderRule.Normalize(folder, Roots));
@@ -272,11 +272,11 @@ public sealed class FolderInProgramFilesTests
     [Theory]
     [InlineData(@"C:\Program Files")]
     [InlineData(@"C:\Program Files\")]
-    [InlineData(@"C:\Program FilesX\Foundry")]
-    [InlineData(@"C:\Program Files (x86)\Foundry")]
-    [InlineData(@"C:\Users\Someone\Foundry")]
-    [InlineData(@"D:\Program Files\Foundry")]
-    [InlineData(@"C:\ProgramData\Foundry")]
+    [InlineData(@"C:\Program FilesX\OccipLab")]
+    [InlineData(@"C:\Program Files (x86)\OccipLab")]
+    [InlineData(@"C:\Users\Someone\OccipLab")]
+    [InlineData(@"D:\Program Files\OccipLab")]
+    [InlineData(@"C:\ProgramData\OccipLab")]
     public void A_folder_outside_program_files_or_program_files_itself_is_refused(string folder)
     {
         Assert.Null(InstallFolderRule.Normalize(folder, Roots));
@@ -285,13 +285,13 @@ public sealed class FolderInProgramFilesTests
     [Fact]
     public void Every_allowed_root_counts()
     {
-        Assert.NotNull(InstallFolderRule.Normalize(@"C:\Program Files (x86)\Foundry", TwoRoots));
+        Assert.NotNull(InstallFolderRule.Normalize(@"C:\Program Files (x86)\OccipLab", TwoRoots));
     }
 
     [Fact]
     public void No_allowed_root_refuses_everything()
     {
-        Assert.Null(InstallFolderRule.Normalize(@"C:\Program Files\Foundry", []));
+        Assert.Null(InstallFolderRule.Normalize(@"C:\Program Files\OccipLab", []));
     }
 
     [Theory]
@@ -303,7 +303,7 @@ public sealed class FolderInProgramFilesTests
     public void A_reserved_device_name_anywhere_in_the_path_is_refused(string name)
     {
         Assert.Null(InstallFolderRule.Normalize($@"C:\Program Files\{name}", Roots));
-        Assert.Null(InstallFolderRule.Normalize($@"C:\Program Files\{name}\Foundry", Roots));
+        Assert.Null(InstallFolderRule.Normalize($@"C:\Program Files\{name}\OccipLab", Roots));
     }
 
     [Fact]
@@ -327,10 +327,10 @@ public sealed class InstalledFolderTests
     private static readonly string[] Roots = [@"C:\Program Files"];
 
     [Theory]
-    [InlineData("\"C:\\Program Files\\My Apps\\Foundry\\FoundryConnector.Tray.exe\"", @"C:\Program Files\My Apps\Foundry")]
+    [InlineData("\"C:\\Program Files\\My Apps\\OccipLab\\FoundryConnector.Tray.exe\"", @"C:\Program Files\My Apps\OccipLab")]
     [InlineData("\"C:\\Program Files\\Foundry Connector\\FoundryConnector.Tray.exe\" --open", @"C:\Program Files\Foundry Connector")]
-    [InlineData(@"C:\Program Files\Foundry\FoundryConnector.Tray.exe", @"C:\Program Files\Foundry")]
-    [InlineData("\"c:\\program files\\Foundry\\foundryconnector.tray.exe\"", @"c:\program files\Foundry")]
+    [InlineData(@"C:\Program Files\OccipLab\FoundryConnector.Tray.exe", @"C:\Program Files\OccipLab")]
+    [InlineData("\"c:\\program files\\OccipLab\\foundryconnector.tray.exe\"", @"c:\program files\OccipLab")]
     public void The_folder_is_the_directory_of_the_trays_run_value(string runValue, string expected)
     {
         Assert.Equal(expected, InstallFolderRule.FromTrayCommand(runValue, Roots));
@@ -339,7 +339,7 @@ public sealed class InstalledFolderTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("\"C:\\Program Files\\Foundry\\Other.exe\"")]
+    [InlineData("\"C:\\Program Files\\OccipLab\\Other.exe\"")]
     [InlineData("\"C:\\Users\\Someone\\FoundryConnector.Tray.exe\"")]
     [InlineData("\"\\\\server\\share\\FoundryConnector.Tray.exe\"")]
     [InlineData("FoundryConnector.Tray.exe")]
@@ -352,7 +352,7 @@ public sealed class InstalledFolderTests
 /// <summary>The flow's new routes: a failed detect, the installed folder kept by an update or a repair, and a result that cannot be shown.</summary>
 public sealed class FlowHardeningTests
 {
-    private const string Custom = @"C:\Program Files\My Apps\Foundry";
+    private const string Custom = @"C:\Program Files\My Apps\OccipLab";
     private static readonly string[] Roots = [@"C:\Program Files"];
 
     private static (SetupFlow Flow, FakeEngine Engine, FakeStarter Starter, List<string> Log) Make(

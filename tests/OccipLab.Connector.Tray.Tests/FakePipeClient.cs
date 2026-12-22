@@ -21,7 +21,7 @@ public sealed class FakePipeClient : IConnectorPipeClient
     public IReadOnlyList<CheckResult> Checks { get; set; } =
     [
         new CheckResult("NVIDIA driver 581.15", true, null),
-        new CheckResult("Foundry server reachable", true, null),
+        new CheckResult("OccipLab server reachable", true, null),
     ];
 
     public string LogsFolder { get; set; } = @"C:\ProgramData\FoundryConnector\logs";

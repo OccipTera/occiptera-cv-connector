@@ -83,9 +83,9 @@ public sealed class SetupViewModelTests
         Assert.Null(view.LinkLabel);
         Assert.False(view.CanCancel);
 
-        view.SetFolder(@"D:\Apps\Foundry");
+        view.SetFolder(@"D:\Apps\OccipLab");
         Assert.Equal(SetupPage.Welcome, view.Page);
-        Assert.Equal(@"D:\Apps\Foundry", view.Folder);
+        Assert.Equal(@"D:\Apps\OccipLab", view.Folder);
         Assert.Equal(string.Empty, view.FolderLabel);
     }
 
@@ -116,7 +116,7 @@ public sealed class SetupViewModelTests
         Assert.Equal(SetupPage.Options, view.Page);
         Assert.Equal(@"Choose a folder inside Program Files, for example C:\Program Files\Foundry Connector.", view.Note);
 
-        view.SetFolder(@"D:\Apps\Foundry");
+        view.SetFolder(@"D:\Apps\OccipLab");
         Assert.Equal(SetupPage.Welcome, view.Page);
         Assert.Equal(string.Empty, view.Note);
 

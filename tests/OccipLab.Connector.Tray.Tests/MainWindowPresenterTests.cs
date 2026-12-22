@@ -15,7 +15,7 @@ public sealed class MainWindowPresenterTests
     private static StatusDto Status(IReadOnlyList<RuntimeStatus>? runtimes = null, string machine = "Desk PC") => new(
         ConnectorState.Idle, machine, "Desk PC", true, false, null,
         [new GpuStatus("NVIDIA GeForce RTX 3090", 24576, 21812, "581.15", Uuid)],
-        null, null, null, "0.4.0", WebUrl: "https://foundry.example.com", Runtimes: runtimes);
+        null, null, null, "0.4.0", WebUrl: "https://occiplab.example.com", Runtimes: runtimes);
 
     private static RuntimeStatus Runtime(string role, RuntimePhase phase) =>
         new(role, "1.0.0", phase, 0, 3 * Gb, 3 * Gb, 0, null, null);
@@ -41,7 +41,7 @@ public sealed class MainWindowPresenterTests
         Assert.Equal(MainWindowMode.Cards, view.Mode);
         Assert.Equal("Idle", view.Header.StateWord);
         Assert.Equal("Desk PC", presenter.LastStatus!.MachineName);
-        Assert.Equal("https://foundry.example.com", presenter.WebUrl);
+        Assert.Equal("https://occiplab.example.com", presenter.WebUrl);
     }
 
     [Fact]

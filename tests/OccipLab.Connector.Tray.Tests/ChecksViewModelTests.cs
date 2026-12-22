@@ -12,7 +12,7 @@ public sealed class ChecksViewModelTests
         var view = new ChecksViewModel("Desk PC", "0.1.0",
         [
             new CheckResult("NVIDIA driver 581.15", true, null),
-            new CheckResult("Foundry server reachable", true, null),
+            new CheckResult("OccipLab server reachable", true, null),
         ]);
 
         Assert.Equal("All checks passed", view.Heading);

@@ -154,20 +154,20 @@ public sealed class SetupFlowTests
         rig.Flow.LinkClicked();
         Assert.Equal(SetupPage.Options, rig.View.Page);
 
-        rig.Flow.PrimaryClicked(@"C:\Program Files\Apps\Foundry\");
+        rig.Flow.PrimaryClicked(@"C:\Program Files\Apps\OccipLab\");
         Assert.Equal(SetupPage.Welcome, rig.View.Page);
-        Assert.Equal(@"C:\Program Files\Apps\Foundry", rig.View.Folder);
+        Assert.Equal(@"C:\Program Files\Apps\OccipLab", rig.View.Folder);
 
         rig.Flow.PrimaryClicked();
-        Assert.Contains(@"folder C:\Program Files\Apps\Foundry", rig.Engine.Calls);
+        Assert.Contains(@"folder C:\Program Files\Apps\OccipLab", rig.Engine.Calls);
     }
 
     [Theory]
-    [InlineData(@"\\server\share\Foundry")]
+    [InlineData(@"\\server\share\OccipLab")]
     [InlineData(@"relative\folder")]
     [InlineData(@"C:\")]
-    [InlineData(@"D:\Apps\Foundry")]
-    [InlineData(@"C:\Users\Someone\Foundry")]
+    [InlineData(@"D:\Apps\OccipLab")]
+    [InlineData(@"C:\Users\Someone\OccipLab")]
     [InlineData(@"C:\Program Files")]
     [InlineData(@"C:\Program Files\NUL")]
     [InlineData("C:\\Apps\\Fou\"ndry")]

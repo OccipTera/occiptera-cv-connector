@@ -41,7 +41,7 @@ public partial class MainWindow : Window
     private readonly MenuPopup _more = new(310, "More");
     private readonly MenuPopup _pauseMenu = new(190, "Pause new work: how long");
     private readonly List<ToggleButton> _themeSegments = [];
-    private Button? _openFoundryItem;
+    private Button? _openOccipLabItem;
     private Button? _detachItem;
     private MainWindowViewModel? _view;
     private string? _problem;
@@ -781,7 +781,7 @@ public partial class MainWindow : Window
 
     private void BuildMenus()
     {
-        _openFoundryItem = _more.AddItem("ext", "Open OccipLab", () => SafeLaunch.OpenAddress(_presenter.WebUrl));
+        _openOccipLabItem = _more.AddItem("ext", "Open OccipLab", () => SafeLaunch.OpenAddress(_presenter.WebUrl));
         _more.AddItem("check", "Run checks", _host.RunChecks);
         _more.AddItem("file", "Show logs", _host.ShowLogs);
         _more.AddSeparator();
@@ -846,7 +846,7 @@ public partial class MainWindow : Window
         }
 
         SyncThemeSegments();
-        _openFoundryItem!.IsEnabled = SafeLaunch.IsHttpsAddress(_presenter.WebUrl);
+        _openOccipLabItem!.IsEnabled = SafeLaunch.IsHttpsAddress(_presenter.WebUrl);
         _activity.Close();
         ApplyActivity();
         SetPressed(MoreButton, true);

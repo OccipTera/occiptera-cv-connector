@@ -151,7 +151,7 @@ public sealed class TrayFlyoutViewModelTests
     }
 
     [Fact]
-    public void Open_foundry_is_left_out_when_the_service_has_no_web_address()
+    public void Open_occiplab_is_left_out_when_the_service_has_no_web_address()
     {
         var view = Flyout(Status(ConnectorState.Idle) with { WebUrl = null });
 
