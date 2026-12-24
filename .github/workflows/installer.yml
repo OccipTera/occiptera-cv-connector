@@ -36,82 +36,83 @@ jobs:
         run: |
           ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL -SkipBundle
           ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL -SkipBundle
-          if (-not (Test-Path "build/FoundryConnector-0.0.1.msi")) { throw "the previous MSI was not produced" }
-          if (-not (Test-Path "build/FoundryConnector-0.1.0.msi")) { throw "the MSI was not produced" }
+          if (-not (Test-Path "build/OccipLabConnector-0.0.1.msi")) { throw "the previous MSI was not produced" }
+          if (-not (Test-Path "build/OccipLabConnector-0.1.0.msi")) { throw "the MSI was not produced" }
 
       - name: Sign the MSI (only with a certificate)
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           if ($env:HAS_SIGNING_CERT -ne "true") {
             Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSI is built and tested unsigned."
             exit 0
           }
-          $env:FOUNDRY_SIGN_PFX = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
-          [IO.File]::WriteAllBytes($env:FOUNDRY_SIGN_PFX, [Convert]::FromBase64String($env:CERT_B64))
+          $env:OCCIPLAB_SIGN_PFX = Join-Path $env:RUNNER_TEMP "occiplab-connector.pfx"
+          [IO.File]::WriteAllBytes($env:OCCIPLAB_SIGN_PFX, [Convert]::FromBase64String($env:CERT_B64))
           try {
-            ./build/sign.ps1 -Path "build/FoundryConnector-0.1.0.msi"
+            ./build/sign.ps1 -Path "build/OccipLabConnector-0.1.0.msi"
           } finally {
-            Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue
+            Remove-Item $env:OCCIPLAB_SIGN_PFX -ErrorAction SilentlyContinue
           }
 
       - name: Install the previous build, then upgrade to the current one
         shell: pwsh
         run: |
           # msiexec needs a full path: a relative one answers 1619 (the package cannot be opened).
-          $previous = (Resolve-Path "build/FoundryConnector-0.0.1.msi").Path
+          $previous = (Resolve-Path "build/OccipLabConnector-0.0.1.msi").Path
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$previous`" /qn /norestart" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "msiexec answered $($install.ExitCode)" }
-          if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running" }
+          if ((Get-Service -Name OccipLabConnector).Status -ne "Running") { throw "the service is not running" }
 
           # The upgrade installs in place and keeps the data folder (credential, layers, caches).
-          $marker = Join-Path $env:ProgramData "FoundryConnector\upgrade-marker.txt"
+          $marker = Join-Path $env:ProgramData "OccipLabConnector\upgrade-marker.txt"
           Set-Content $marker "kept"
-          $msi = (Resolve-Path "build/FoundryConnector-0.1.0.msi").Path
+          $msi = (Resolve-Path "build/OccipLabConnector-0.1.0.msi").Path
           $upgrade = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
           if ($upgrade.ExitCode -ne 0) { throw "the upgrade answered $($upgrade.ExitCode)" }
           if (-not (Test-Path $marker)) { throw "the upgrade did not keep the data folder" }
-          if ((Get-Service -Name FoundryConnector).Status -ne "Running") { throw "the service is not running after the upgrade" }
+          if ((Get-Service -Name OccipLabConnector).Status -ne "Running") { throw "the service is not running after the upgrade" }
 
           # The service: on its virtual account, delayed auto start, restart on failure.
-          $config = sc.exe qc FoundryConnector | Out-String
-          if ($config -notmatch 'NT SERVICE\\FoundryConnector') { throw "the service is not on its virtual account" }
+          $config = sc.exe qc OccipLabConnector | Out-String
+          if ($config -notmatch 'NT SERVICE\\OccipLabConnector') { throw "the service is not on its virtual account" }
+          if ($config -notmatch 'DISPLAY_NAME\s*:\s*OccipLab Connector') { throw "the service display name is not OccipLab Connector after the upgrade" }
           if ($config -notmatch 'AUTO_START\s+\(DELAYED\)') { throw "the service is not delayed auto start" }
-          $failure = sc.exe qfailure FoundryConnector | Out-String
+          $failure = sc.exe qfailure OccipLabConnector | Out-String
           if ($failure -notmatch 'restart') { throw "the service has no restart actions" }
 
           # The data folder and its ACLs: the service account and SYSTEM, never the Users group.
-          $data = Join-Path $env:ProgramData "FoundryConnector"
+          $data = Join-Path $env:ProgramData "OccipLabConnector"
           $ids = (Get-Acl $data).Access | ForEach-Object { $_.IdentityReference.ToString() }
           if (-not ($ids | Where-Object { $_ -match 'NT SERVICE|S-1-5-80' })) { throw "the service account is not on the data folder" }
           if ($ids | Where-Object { $_ -match 'BUILTIN\\USERS' }) { throw "the Users group is on the data folder" }
 
           # The tray at logon for all users, the CLI on the machine PATH.
-          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name FoundryConnectorTray -ErrorAction SilentlyContinue
-          if (-not $run.FoundryConnectorTray) { throw "the tray is not started at logon" }
+          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name OccipLabConnectorTray -ErrorAction SilentlyContinue
+          if (-not $run.OccipLabConnectorTray) { throw "the tray is not started at logon" }
           $path = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" -Name Path).Path
-          if (-not ($path -split ';' | Where-Object { $_.TrimEnd([char]92) -eq "$env:ProgramFiles\Foundry Connector" })) { throw "the CLI folder is not on the PATH" }
+          if (-not ($path -split ';' | Where-Object { $_.TrimEnd([char]92) -eq "$env:ProgramFiles\OccipLab Connector" })) { throw "the CLI folder is not on the PATH" }
 
           # The pipe answers status.
-          & "$env:ProgramFiles\Foundry Connector\foundry-connector.exe" status
+          & "$env:ProgramFiles\OccipLab Connector\occiplab-connector.exe" status
           if ($LASTEXITCODE -ne 0) { throw "status answered $LASTEXITCODE" }
 
       - name: Uninstall
         shell: pwsh
         run: |
-          $msi = (Resolve-Path "build/FoundryConnector-0.1.0.msi").Path
+          $msi = (Resolve-Path "build/OccipLabConnector-0.1.0.msi").Path
           $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "msiexec answered $($uninstall.ExitCode)" }
 
-          if (Get-Service -Name FoundryConnector -ErrorAction SilentlyContinue) { throw "the service is still there" }
-          if (Test-Path "$env:ProgramFiles\Foundry Connector") { throw "the program folder is still there" }
-          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name FoundryConnectorTray -ErrorAction SilentlyContinue
-          if ($run.FoundryConnectorTray) { throw "the tray is still started at logon" }
+          if (Get-Service -Name OccipLabConnector -ErrorAction SilentlyContinue) { throw "the service is still there" }
+          if (Test-Path "$env:ProgramFiles\OccipLab Connector") { throw "the program folder is still there" }
+          $run = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name OccipLabConnectorTray -ErrorAction SilentlyContinue
+          if ($run.OccipLabConnectorTray) { throw "the tray is still started at logon" }
 
           # Nothing is left except the logs: the credential, caches and layers are gone, the logs stay.
-          $data = Join-Path $env:ProgramData "FoundryConnector"
+          $data = Join-Path $env:ProgramData "OccipLabConnector"
           if (Test-Path $data) {
             $left = Get-ChildItem $data | Select-Object -ExpandProperty Name
             $unexpected = $left | Where-Object { $_ -ne "logs" }
@@ -121,10 +122,10 @@ jobs:
       - name: Upload the MSI
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-connector-msi
-          path: build/FoundryConnector-0.1.0.msi
+          name: occiplab-connector-msi
+          path: build/OccipLabConnector-0.1.0.msi
 
-  # Builds FoundryConnectorSetup.exe (design 25 section 12), signs it when a certificate exists, and installs, upgrades and uninstalls it on a clean
+  # Builds OccipLabConnectorSetup.exe (design 25 section 12), signs it when a certificate exists, and installs, upgrades and uninstalls it on a clean
   # windows-latest runner (build/check-setup.ps1). The runner is a throw-away machine and an administrator, so the quiet installs elevate silently.
   #
   # Signing order (only with the secret WINDOWS_CODE_SIGNING_CERT; none exists today, and without it everything below runs unsigned and says so):
@@ -147,33 +148,33 @@ jobs:
         run: |
           ./build/publish.ps1 -Version 0.0.1 -ApiUrl $env:TEST_API_URL -SkipBundle
           ./build/publish.ps1 -Version 0.1.0 -ApiUrl $env:TEST_API_URL -SkipBundle
-          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/FoundryConnector-$v.msi")) { throw "the $v MSI was not produced" } }
+          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/OccipLabConnector-$v.msi")) { throw "the $v MSI was not produced" } }
 
       - name: Sign the MSIs (only with a certificate)
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           if ($env:HAS_SIGNING_CERT -ne "true") {
             Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSIs and the setup.exe are built and tested unsigned."
             exit 0
           }
-          # The certificate stays on the runner's temp disk for the next steps (build/build-bundle.ps1 finds it by FOUNDRY_SIGN_PFX); the last step deletes it.
-          $pfx = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          # The certificate stays on the runner's temp disk for the next steps (build/build-bundle.ps1 finds it by OCCIPLAB_SIGN_PFX); the last step deletes it.
+          $pfx = Join-Path $env:RUNNER_TEMP "occiplab-connector.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
-          "FOUNDRY_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
-          $env:FOUNDRY_SIGN_PFX = $pfx
-          ./build/sign.ps1 -Path "build/FoundryConnector-0.0.1.msi", "build/FoundryConnector-0.1.0.msi"
+          "OCCIPLAB_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          $env:OCCIPLAB_SIGN_PFX = $pfx
+          ./build/sign.ps1 -Path "build/OccipLabConnector-0.0.1.msi", "build/OccipLabConnector-0.1.0.msi"
 
       - name: Build the setup.exe files (the Burn engine and the setup.exe are signed here when there is a certificate)
         shell: pwsh
         env:
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
-          ./build/build-bundle.ps1 -Version 0.0.1 -MsiPath build/FoundryConnector-0.0.1.msi
-          ./build/build-bundle.ps1 -Version 0.1.0 -MsiPath build/FoundryConnector-0.1.0.msi
-          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/FoundryConnectorSetup-$v.exe")) { throw "the $v setup.exe was not produced" } }
+          ./build/build-bundle.ps1 -Version 0.0.1 -MsiPath build/OccipLabConnector-0.0.1.msi
+          ./build/build-bundle.ps1 -Version 0.1.0 -MsiPath build/OccipLabConnector-0.1.0.msi
+          foreach ($v in "0.0.1", "0.1.0") { if (-not (Test-Path "build/OccipLabConnectorSetup-$v.exe")) { throw "the $v setup.exe was not produced" } }
 
       - name: Check the signatures (only with a certificate)
         shell: pwsh
@@ -182,31 +183,98 @@ jobs:
             Write-Host "::notice::UNSIGNED: no certificate, so there is no signature to check."
             exit 0
           }
-          ./build/sign.ps1 -VerifyOnly -Path "build/FoundryConnector-0.1.0.msi", "build/FoundryConnectorSetup-0.1.0.exe"
+          ./build/sign.ps1 -VerifyOnly -Path "build/OccipLabConnector-0.1.0.msi", "build/OccipLabConnectorSetup-0.1.0.exe"
 
       - name: Install, upgrade and uninstall the setup.exe
         shell: pwsh
         run: >
           ./build/check-setup.ps1
-          -OldSetup build/FoundryConnectorSetup-0.0.1.exe -NewSetup build/FoundryConnectorSetup-0.1.0.exe
-          -OldMsi build/FoundryConnector-0.0.1.msi -LogDir build/logs
+          -OldSetup build/OccipLabConnectorSetup-0.0.1.exe -NewSetup build/OccipLabConnectorSetup-0.1.0.exe
+          -OldMsi build/OccipLabConnector-0.0.1.msi -LogDir build/logs
 
       - name: Delete the certificate from the runner
         if: always()
         shell: pwsh
         run: |
-          if ($env:FOUNDRY_SIGN_PFX) { Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue }
+          if ($env:OCCIPLAB_SIGN_PFX) { Remove-Item $env:OCCIPLAB_SIGN_PFX -ErrorAction SilentlyContinue }
 
       - name: Upload the setup.exe
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-connector-setup
-          path: build/FoundryConnectorSetup-0.1.0.exe
+          name: occiplab-connector-setup
+          path: build/OccipLabConnectorSetup-0.1.0.exe
 
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: foundry-connector-setup-logs
+          name: occiplab-connector-setup-logs
           path: build/logs
+          if-no-files-found: ignore
+
+  # The upgrade from the earlier (Foundry) build, v0.5.1-dev, to this branch, through the MSI and through the setup.exe (design 335, controls 15 and 17;
+  # build/check-legacy-upgrade.ps1 has the scenarios): a good upgrade, then a forced failure in which a failed upgrade must leave the earlier service
+  # running with its data. The earlier build is made from a worktree of its tag, with its own build scripts. Everything is unsigned: it is a test of the
+  # install sequence, not of the signature, and it needs no secret. The runner is a throw-away machine and an administrator.
+  legacy-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TEST_API_URL: https://installer-test.invalid
+      LEGACY_TAG: v0.5.1-dev
+      LEGACY_VERSION: 0.5.1
+      NEW_VERSION: 0.6.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The earlier build's tag is needed for its worktree.
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the earlier version from a worktree of its tag
+        shell: pwsh
+        run: |
+          $legacy = Join-Path $env:RUNNER_TEMP "legacy"
+          git worktree add --detach $legacy "refs/tags/$env:LEGACY_TAG"
+          if ($LASTEXITCODE -ne 0) { throw "no worktree of $env:LEGACY_TAG" }
+          Push-Location $legacy
+          try {
+            # The tag's own build scripts: they make FoundryConnector-<v>.msi and FoundryConnectorSetup-<v>.exe in its build folder.
+            ./build/publish.ps1 -Version $env:LEGACY_VERSION -ApiUrl $env:TEST_API_URL
+          } finally {
+            Pop-Location
+          }
+          foreach ($f in "FoundryConnector-$env:LEGACY_VERSION.msi", "FoundryConnectorSetup-$env:LEGACY_VERSION.exe") {
+            if (-not (Test-Path (Join-Path $legacy "build/$f"))) { throw "the earlier build did not produce $f" }
+          }
+
+      - name: Build this branch (the MSI and the setup.exe)
+        shell: pwsh
+        run: |
+          ./build/publish.ps1 -Version $env:NEW_VERSION -ApiUrl $env:TEST_API_URL
+          foreach ($f in "OccipLabConnector-$env:NEW_VERSION.msi", "OccipLabConnectorSetup-$env:NEW_VERSION.exe") {
+            if (-not (Test-Path "build/$f")) { throw "this branch did not produce $f" }
+          }
+
+      - name: Upgrade from the earlier build, good and failed
+        shell: pwsh
+        run: |
+          $legacy = Join-Path $env:RUNNER_TEMP "legacy/build"
+          ./build/check-legacy-upgrade.ps1 `
+            -OldMsi "$legacy/FoundryConnector-$env:LEGACY_VERSION.msi" `
+            -OldSetup "$legacy/FoundryConnectorSetup-$env:LEGACY_VERSION.exe" `
+            -NewMsi "build/OccipLabConnector-$env:NEW_VERSION.msi" `
+            -NewSetup "build/OccipLabConnectorSetup-$env:NEW_VERSION.exe" `
+            -NewVersion $env:NEW_VERSION `
+            -LogDir build/logs-legacy
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: occiplab-connector-legacy-upgrade-logs
+          path: build/logs-legacy
           if-no-files-found: ignore

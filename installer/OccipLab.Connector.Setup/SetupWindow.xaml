@@ -1,0 +1,8 @@
+<Window x:Class="OccipLab.Connector.Setup.SetupWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource ThemedWindow}"
+        Title="OccipLab Connector Setup" Icon="pack://application:,,,/OccipLab.Connector.Setup;component/Assets/app.ico"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="True">
+  <Grid x:Name="Host" />
+</Window>

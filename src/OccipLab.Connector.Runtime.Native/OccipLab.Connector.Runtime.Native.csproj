@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OccipLab.Connector.Runtime.Native</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+    <InternalsVisibleTo Include="OccipLab.Connector.Core.Tests" />
+  </ItemGroup>
+</Project>

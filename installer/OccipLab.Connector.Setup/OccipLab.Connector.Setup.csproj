@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OccipLab.Connector.Setup</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The bootstrapper application of OccipLabConnectorSetup.exe (design 25 section 12): WPF windows in the connector window's theme. WiX 5 runs it as its own
+         process, so it is a WinExe whose Main hands the engine to ManagedBootstrapperApplication.Run. -->
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>..\..\src\OccipLab.Connector.Tray\Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>OccipLab.Connector.Setup.Program</StartupObject>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Published as one self-contained file, like the tray: WPF's native libraries must be inside it. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- WPF's text engine fails in invariant mode (see the tray project). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- WiX stays at 5.0.2 everywhere: v6 and later carry the Open Source Maintenance Fee. -->
+    <PackageReference Include="WixToolset.BootstrapperApplicationApi" Version="5.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+    <ProjectReference Include="..\..\src\OccipLab.Connector.Platform\OccipLab.Connector.Platform.csproj" />
+    <ProjectReference Include="..\..\src\OccipLab.Connector.Presentation\OccipLab.Connector.Presentation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The window's own theme, styles, icons and logo, linked from the tray and never copied. -->
+    <Page Include="..\..\src\OccipLab.Connector.Tray\Themes\Light.xaml" Link="Themes\Light.xaml" />
+    <Page Include="..\..\src\OccipLab.Connector.Tray\Themes\Dark.xaml" Link="Themes\Dark.xaml" />
+    <Page Include="..\..\src\OccipLab.Connector.Tray\Themes\Controls.xaml" Link="Themes\Controls.xaml" />
+    <Compile Include="..\..\src\OccipLab.Connector.Tray\Controls\Glyph.cs" Link="Controls\Glyph.cs" />
+    <Compile Include="..\..\src\OccipLab.Connector.Tray\Controls\Glyphs.cs" Link="Controls\Glyphs.cs" />
+    <Compile Include="..\..\src\OccipLab.Connector.Tray\Controls\Visuals.cs" Link="Controls\Visuals.cs" />
+    <Compile Include="..\..\src\OccipLab.Connector.Tray\Theming\DarkTitleBar.cs" Link="Theming\DarkTitleBar.cs" />
+    <Resource Include="..\..\src\OccipLab.Connector.Tray\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\..\src\OccipLab.Connector.Tray\Assets\app-icon.png" Link="Assets\app-icon.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The tests read the decision classes, which are internal. -->
+    <InternalsVisibleTo Include="OccipLab.Connector.Setup.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+</Project>

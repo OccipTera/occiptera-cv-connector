@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [development, main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -29,4 +32,17 @@ jobs:
         run: dotnet test --no-build
       - name: "Tests (Linux: everything but the tray)"
         if: runner.os == 'Linux'
-        run: dotnet test tests/FoundryConnector.Core.Tests --no-build
+        run: dotnet test tests/OccipLab.Connector.Core.Tests --no-build
+
+  names:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: No old product name outside .naming-allowlist
+        shell: bash
+        run: bash scripts/check-names.sh
+      - name: The check itself fails when it should
+        shell: bash
+        run: bash scripts/check-names.sh --self-test

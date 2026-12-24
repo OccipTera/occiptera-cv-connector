@@ -1,6 +1,6 @@
 name: Release
 
-# On a version tag: builds the Windows setup.exe (FoundryConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
+# On a version tag: builds the Windows setup.exe (OccipLabConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
@@ -30,6 +30,8 @@ jobs:
     env:
       API_URL: ${{ vars.API_URL }}
       TARGET: ${{ endsWith(github.ref_name, '-dev') && 'dev' || 'prod' }}
+      # The tag is read from the environment, never pasted into the PowerShell text.
+      TAG_NAME: ${{ github.ref_name }}
       # The secrets context cannot be used in a step's if: it is read here once.
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
       HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
@@ -43,7 +45,7 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v") -replace '-dev$', ''
+          $version = $env:TAG_NAME.TrimStart("v") -replace '-dev$', ''
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "the tag must look like v1.2.3 or v1.2.3-dev" }
           "version=$version" >> $env:GITHUB_OUTPUT
 
@@ -74,30 +76,30 @@ jobs:
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CODE_SIGNING_CERT }}
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
         run: |
           if ($env:HAS_SIGNING_CERT -ne "true") {
             Write-Host "::notice::UNSIGNED: the secret WINDOWS_CODE_SIGNING_CERT does not exist, so the MSI and the setup.exe of this release are not signed."
             exit 0
           }
-          # The certificate stays on the runner's temp disk for the next step (found by FOUNDRY_SIGN_PFX); the step after the build deletes it.
-          $pfx = Join-Path $env:RUNNER_TEMP "foundry-connector.pfx"
+          # The certificate stays on the runner's temp disk for the next step (found by OCCIPLAB_SIGN_PFX); the step after the build deletes it.
+          $pfx = Join-Path $env:RUNNER_TEMP "occiplab-connector.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
-          "FOUNDRY_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
-          $env:FOUNDRY_SIGN_PFX = $pfx
-          ./build/sign.ps1 -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+          "OCCIPLAB_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          $env:OCCIPLAB_SIGN_PFX = $pfx
+          ./build/sign.ps1 -Path "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi"
 
       - name: Build the setup.exe (signed here when there is a certificate)
         shell: pwsh
         env:
-          FOUNDRY_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
-        run: ./build/build-bundle.ps1 -Version "${{ steps.version.outputs.version }}" -MsiPath "build/FoundryConnector-${{ steps.version.outputs.version }}.msi"
+          OCCIPLAB_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_CERT_PASSWORD }}
+        run: ./build/build-bundle.ps1 -Version "${{ steps.version.outputs.version }}" -MsiPath "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi"
 
       - name: Delete the certificate from the runner
         if: always()
         shell: pwsh
         run: |
-          if ($env:FOUNDRY_SIGN_PFX) { Remove-Item $env:FOUNDRY_SIGN_PFX -ErrorAction SilentlyContinue }
+          if ($env:OCCIPLAB_SIGN_PFX) { Remove-Item $env:OCCIPLAB_SIGN_PFX -ErrorAction SilentlyContinue }
 
       - name: Check the signatures (only with a certificate)
         shell: pwsh
@@ -106,34 +108,34 @@ jobs:
             Write-Host "::notice::UNSIGNED: no certificate, so there is no signature to check."
             exit 0
           }
-          ./build/sign.ps1 -VerifyOnly -Path "build/FoundryConnector-${{ steps.version.outputs.version }}.msi", "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe"
+          ./build/sign.ps1 -VerifyOnly -Path "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi", "build/OccipLabConnectorSetup-${{ steps.version.outputs.version }}.exe"
 
       - name: The files of the release, with their checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item "build/FoundryConnectorSetup-${{ steps.version.outputs.version }}.exe" "out/FoundryConnectorSetup.exe"
-          Copy-Item "build/FoundryConnector-${{ steps.version.outputs.version }}.msi" "out/FoundryConnector.msi"
-          Copy-Item "build/win-x64/foundry-connector.exe" "out/foundry-connector.exe"
-          Copy-Item "build/win-x64/FoundryConnector.Tray.exe" "out/FoundryConnector.Tray.exe"
+          Copy-Item "build/OccipLabConnectorSetup-${{ steps.version.outputs.version }}.exe" "out/OccipLabConnectorSetup.exe"
+          Copy-Item "build/OccipLabConnector-${{ steps.version.outputs.version }}.msi" "out/OccipLabConnector.msi"
+          Copy-Item "build/win-x64/occiplab-connector.exe" "out/occiplab-connector.exe"
+          Copy-Item "build/win-x64/OccipLab.Connector.Tray.exe" "out/OccipLab.Connector.Tray.exe"
           Get-ChildItem out -File | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           } | Set-Content -Encoding ascii out/SHA256SUMS
           Get-Content out/SHA256SUMS
-          if (-not (Select-String -Path out/SHA256SUMS -Pattern "  FoundryConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list FoundryConnectorSetup.exe" }
+          if (-not (Select-String -Path out/SHA256SUMS -Pattern "  OccipLabConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list OccipLabConnectorSetup.exe" }
 
       - name: Create the draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "Foundry Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download FoundryConnectorSetup.exe to install it. FoundryConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i FoundryConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
-          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (FoundryConnectorSetup.exe and FoundryConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
+          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download OccipLabConnectorSetup.exe to install it. OccipLabConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i OccipLabConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
+          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (OccipLabConnectorSetup.exe and OccipLabConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
           $files = @(Get-ChildItem out -File | ForEach-Object FullName)
-          $ghArgs = @("${{ github.ref_name }}") + $files + @(
+          $ghArgs = @($env:TAG_NAME) + $files + @(
             "--repo", "OccipTera/occiptera-cv-connector-releases",
             "--draft",
-            "--title", "Foundry Connector ${{ steps.version.outputs.version }} ($env:TARGET)",
+            "--title", "OccipLab Connector ${{ steps.version.outputs.version }} ($env:TARGET)",
             "--notes", $notes
           )
           # A development build is marked pre-release, so it is never shown as the latest release.

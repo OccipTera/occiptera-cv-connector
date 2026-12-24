@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OccipLab.Connector.Presentation</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+  </ItemGroup>
+</Project>

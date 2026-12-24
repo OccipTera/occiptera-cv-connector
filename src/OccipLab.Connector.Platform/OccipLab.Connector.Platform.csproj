@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OccipLab.Connector.Platform</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- The source-generated P/Invoke stubs (LibraryImport) need it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OccipLab.Connector.Core\OccipLab.Connector.Core.csproj" />
+    <InternalsVisibleTo Include="OccipLab.Connector.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer of the OccipLab Connector (Q33, 04 section 2a): one per-machine MSI.
+
+  The MSI copies the files and does the machine setup through the connector's own commands, so the
+  installer and a hand install share one code path. The setup commands are type 18 custom actions
+  (they run the installed occiplab-connector.exe):
+    - after InstallFiles (deferred, elevated): occiplab-connector.exe install
+      (the data folders with their ACLs, the service under NT SERVICE\OccipLabConnector,
+      delayed auto start, restart on failure)
+    - before RemoveFiles on uninstall (deferred, elevated):
+      occiplab-connector.exe unpair (best effort), then occiplab-connector.exe uninstall
+
+  The service is deliberately NOT a WiX ServiceInstall element: the CLI's install command is the
+  only place the service is registered, and it is the one that knows the account, the start type
+  and the failure actions.
+
+  An upgrade installs in place and keeps %ProgramData%\OccipLabConnector (credential, layers,
+  caches); an uninstall removes the service and the files but keeps the logs, as the CLI's
+  uninstall says.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="OccipLab Connector"
+           Language="1033"
+           Manufacturer="OccipTera"
+           UpgradeCode="6F2C4A8E-9B3D-4E7A-B516-2C8D0E4F1A93"
+           Version="$(var.Version)"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <!-- The old product is removed after InstallExecute, still before InstallFinalize, so it stays inside this install's own transaction: a failed
+         install rolls its removal back, and the rollback action below can put the old service back. The default schedule (afterInstallValidate)
+         removes it in a transaction of its own, which a later failure cannot undo. It cannot go right after InstallInitialize with a script
+         action in front of it: Windows Installer refuses that (error 2613, the install fails with 1603). -->
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  AllowDowngrades="no"
+                  DowngradeErrorMessage="A newer version of the OccipLab Connector is already installed." />
+
+    <!-- The earlier install's command line program, found by a search of the one literal path, never of PATH or a user-writable folder.
+         WiX only accepts a public (upper case) property for a search, and a public property can be given on the msiexec command line, so the
+         result goes through two steps in the execute sequence: LEGACYCLI is emptied before the search (a value from the command line is gone,
+         whether or not the search finds anything), and the lower case private property legacycli, the one the rollback action runs, is
+         copied from it after the search. legacycli is emptied first too, so a value given for it on the command line cannot survive either.
+         The rollback action runs as SYSTEM, so no one but the search may decide which program it starts. The path starts at ProgramFiles64Folder,
+         which Windows Installer sets at start up (this package is 64-bit, so it is the same folder as ProgramFiles6432Folder): the search runs
+         in AppSearch, before the install folders are costed, when ProgramFiles6432Folder has no value yet. -->
+    <Property Id="LEGACYCLI">
+      <DirectorySearch Id="LegacyInstallFolder" Path="[ProgramFiles64Folder]Foundry Connector" Depth="0">
+        <FileSearch Id="LegacyCliFile" Name="foundry-connector.exe" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="LEGACYCLI" Value="" Before="AppSearch" Sequence="execute" />
+    <SetProperty Id="legacycli" Value="[LEGACYCLI]" After="AppSearch" Sequence="execute" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The approved banner bitmaps on the WixUI dialogs: the top banner (493x58) on the folder, progress and similar pages, the side picture (493x312) on the welcome and finish pages. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.AssetsDir)\installer-banner-top.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsDir)\installer-banner-side.bmp" />
+
+    <!-- The app icon (the tray's own Assets/app.ico): Apps & features shows it for the product, and the Start-menu shortcut uses it. -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.AppIconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
+    <Feature Id="Complete" Title="OccipLab Connector" Level="1" Display="expand" ConfigurableDirectory="APPLICATION_FOLDER">
+      <ComponentGroupRef Id="ConnectorFiles" />
+    </Feature>
+
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="APPLICATION_FOLDER" />
+
+      <!-- The finish page's "Open OccipLab Connector" checkbox, ticked by default: it launches the
+           tray, which opens the first-run window while the machine is not paired. A second start
+           finds the tray's mutex and does nothing. The checkbox state is a property, so the launch
+           (a commit-phase action) is scheduled in the execute sequence on that property. -->
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open OccipLab Connector" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    </UI>
+
+    <!-- The tray launch: a commit-phase custom action (it runs after the files are in place), only
+         when the finish page's checkbox is ticked. asyncNoWait: the tray runs until the user quits it, and
+         any other return type makes the installation wait for it to exit. -->
+    <CustomAction Id="LaunchTray"
+                  FileRef="TrayExeFile"
+                  ExeCommand=""
+                  Return="asyncNoWait"
+                  Impersonate="yes"
+                  Execute="commit" />
+    <InstallExecuteSequence>
+      <!-- Only after an install with the full interface (the finish page's box), never in a silent install, an upgrade's removal or an uninstall. -->
+      <Custom Action="LaunchTray" After="InstallFiles" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND UILevel &gt; 3 AND NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- Install: the files first, then the CLI sets up the machine. A failure of the setup rolls
+         the whole install back. -->
+    <InstallExecuteSequence>
+      <Custom Action="InstallConnector" After="RemoveExistingProducts" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- If the install fails from InstallConnector on (for example the data folder was pre-created by someone else and the CLI refuses it), a half
+         registered service is taken out again. Never the remove-data option: the data folder is not ours to delete here. Return=ignore: a failing rollback
+         must not hide the first error. -->
+    <InstallExecuteSequence>
+      <Custom Action="RollbackInstallConnector" Before="InstallConnector" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- An upgrade removes the earlier product after InstallExecute. If the rest of the install fails, Windows Installer puts its files back,
+         and this action (it runs after that) starts its service again with its own `install`, so the machine ends as it began: the earlier
+         service running, paired, with its data. Only when the earlier program was found. -->
+    <InstallExecuteSequence>
+      <Custom Action="RollbackLegacyService" After="InstallInitialize" Condition="legacycli AND NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- After the whole install succeeded: remove the earlier install's data folder and revoke its credential (best effort, never on removal). A
+         commit-phase action runs only once everything else has been written, and Return="ignore" keeps a failure here from undoing the install. -->
+    <InstallExecuteSequence>
+      <Custom Action="CleanupLegacy" After="InstallConnector" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- Removal. The same removal runs when an upgrade replaces the old version (UPGRADINGPRODUCTCODE is set): then only the service is
+         taken out so its files can be replaced, and the new version registers it again; the credential and the data stay. On a real
+         uninstall the unpair is best effort, the service goes, and the data folder is emptied except the logs. -->
+    <InstallExecuteSequence>
+      <Custom Action="UnpairBestEffort" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="UninstallConnectorAndData" After="UnpairBestEffort" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RollbackUninstallConnector" Before="UninstallConnector" Condition="REMOVE~=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+      <Custom Action="UninstallConnector" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+
+  <Fragment>
+    <!-- The setup commands: type 18 custom actions that run the installed occiplab-connector.exe.
+         impersonate=no: they run elevated (the service registration and the data folder ACLs need
+         it). Return=check for the ones that must succeed; the unpair is best effort, so its
+         failure does not stop the uninstall. -->
+    <CustomAction Id="InstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="install"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <CustomAction Id="CleanupLegacy"
+                  FileRef="CliExeFile"
+                  ExeCommand="cleanup-legacy"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="commit" />
+    <CustomAction Id="UnpairBestEffort"
+                  FileRef="CliExeFile"
+                  ExeCommand="unpair --best-effort"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <CustomAction Id="UninstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="uninstall"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+    <!-- The rollback partners (Execute=rollback runs only when the install is undone, in reverse order of the script). Impersonate=no: they run
+         as SYSTEM like the actions they undo. Return=ignore: a rollback never fails the rollback. -->
+    <CustomAction Id="RollbackInstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="uninstall"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="rollback" />
+    <CustomAction Id="RollbackLegacyService"
+                  Property="legacycli"
+                  ExeCommand="install"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="rollback" />
+    <CustomAction Id="RollbackUninstallConnector"
+                  FileRef="CliExeFile"
+                  ExeCommand="install"
+                  Return="ignore"
+                  Impersonate="no"
+                  Execute="rollback" />
+    <CustomAction Id="UninstallConnectorAndData"
+                  FileRef="CliExeFile"
+                  ExeCommand="uninstall --remove-data"
+                  Return="check"
+                  Impersonate="no"
+                  Execute="deferred" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="APPLICATION_FOLDER" Name="OccipLab Connector" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ConnectorFiles" Directory="APPLICATION_FOLDER">
+      <Component Id="CliExe" Guid="*">
+        <File Id="CliExeFile"
+              Name="occiplab-connector.exe"
+              Source="$(var.ConnectorBuildDir)\occiplab-connector.exe" />
+        <!-- The CLI folder is appended to the machine PATH (and removed again on uninstall), so `occiplab-connector` works from any
+             prompt. An Environment element, never a registry value: writing the Path value directly would replace the whole PATH. -->
+        <Environment Id="CliOnPath" Name="PATH" Value="[APPLICATION_FOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+      </Component>
+
+      <Component Id="TrayExe" Guid="*">
+        <File Id="TrayExeFile"
+              Name="OccipLab.Connector.Tray.exe"
+              Source="$(var.ConnectorBuildDir)\OccipLab.Connector.Tray.exe" />
+        <!-- The tray starts for every user at logon, from the machine Run key. -->
+        <RegistryValue Id="TrayAtLogon"
+                       Root="HKLM"
+                       Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                       Name="OccipLabConnectorTray"
+                       Type="string"
+                       Value="&quot;[APPLICATION_FOLDER]OccipLab.Connector.Tray.exe&quot;" />
+      </Component>
+
+      <!-- Per-user Start-menu entry: it runs the tray with the open argument, which opens the main window (or brings it forward). The tray and the CLI
+           share one folder, because the tray's Detach looks for occiplab-connector.exe next to itself. The shortcut is per-user data, so the component is per-user
+           (HKCU key path) and only references the per-machine install folder. -->
+      <Component Id="StartMenuEntry" Guid="{8C1D2E3F-4A5B-6C7D-8E9F-0A1B2C3D4E5F}" KeyPath="no">
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="ProgramMenuFolder"
+                  Name="OccipLab Connector"
+                  Target="[APPLICATION_FOLDER]OccipLab.Connector.Tray.exe"
+                  Arguments="--open"
+                  Icon="AppIcon.ico"
+                  WorkingDirectory="APPLICATION_FOLDER" />
+        <RegistryValue Id="StartMenuEntryKey"
+                       Root="HKCU"
+                       Key="Software\OccipTera\OccipLabConnector"
+                       Name="StartMenu"
+                       Type="string"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>
