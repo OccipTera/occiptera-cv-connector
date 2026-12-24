@@ -6,7 +6,8 @@ name: Release
 # By hand (workflow_dispatch): the job guard refuses any ref but development, a bad version and a tag that exists; ci and installer run the check workflows; build
 # builds the checked commit; tag then creates the tag on exactly that commit (never moved, never forced); draft makes the draft release. No local tag or push.
 # Inputs: target (dev or prod) and an optional version X.Y.Z; empty means the next patch after the highest existing tag of that target.
-# A run that fails after the tag exists is continued with "Re-run failed jobs": the tag job reuses the tag only when it points at the same commit.
+# A run that fails after the tag exists is continued with "Re-run failed jobs": the tag job reuses the tag only when it points at the same commit. "Re-run all jobs" stops at the guard (the tag exists).
+# The installer check called here runs without the signing secrets: it is not a signature check; build signs and verifies the real files.
 # This workflow never publishes: the draft is published by a person.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
@@ -35,7 +36,7 @@ on:
 permissions:
   contents: read
 
-# Hand-started runs queue one after the other, so two cannot choose the same next version. A tag push is grouped by its tag; the build job also holds the tag name (below).
+# Hand-started runs wait for the one running (one waiting run is kept, a third replaces it), so two cannot choose the same next version; the guard also refuses an existing tag. A tag push is grouped by its tag; the build job also holds the tag name (below).
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'release-dispatch' || format('release-{0}', github.ref) }}
   cancel-in-progress: false
@@ -100,7 +101,7 @@ jobs:
   build:
     # Runs after the checks on a hand start; on a tag push those jobs are skipped, which does not stop it.
     needs: [guard, ci, installer]
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || (needs.guard.result == 'success' && needs.ci.result == 'success' && needs.installer.result == 'success')) }}
     runs-on: windows-latest
     # The same tag name cannot be built twice at once, whichever way it was started.
     concurrency:
@@ -219,12 +220,12 @@ jobs:
             out/
             notes.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   # Hand start only. The one job that can write to this repository. Runs after the build, so a failed build leaves no tag.
   tag:
     needs: [guard, build]
-    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -251,7 +252,7 @@ jobs:
 
   draft:
     needs: [guard, build, tag]
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       TAG_NAME: ${{ needs.guard.outputs.tag || github.ref_name }}
