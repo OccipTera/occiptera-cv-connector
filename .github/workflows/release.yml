@@ -1,7 +1,13 @@
 name: Release
 
-# On a version tag: builds the Windows setup.exe (OccipLabConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
+# Starts two ways: a version tag pushed from outside, or by hand from the Actions tab (Run workflow, on the development branch). Builds the Windows setup.exe (OccipLabConnectorSetup.exe), the MSI and the executables, signs the MSI and the setup.exe when a certificate is configured, writes the
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
+#
+# By hand (workflow_dispatch): the job guard refuses any ref but development, a bad version and a tag that exists; ci and installer run the check workflows; build
+# builds the checked commit; tag then creates the tag on exactly that commit (never moved, never forced); draft makes the draft release. No local tag or push.
+# Inputs: target (dev or prod) and an optional version X.Y.Z; empty means the next patch after the highest existing tag of that target.
+# A run that fails after the tag exists is continued with "Re-run failed jobs": the tag job reuses the tag only when it points at the same commit.
+# This workflow never publishes: the draft is published by a person.
 #
 # Needs one secret in this repository: RELEASES_REPO_TOKEN, a token that can create releases in OccipTera/occiptera-cv-connector-releases and nothing else.
 # Optional: WINDOWS_CODE_SIGNING_CERT (base64 of the .pfx) and WINDOWS_CODE_SIGNING_CERT_PASSWORD. Without them the setup.exe and the MSI are unsigned and Windows SmartScreen warns.
@@ -14,24 +20,99 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which build: dev (tag vX.Y.Z-dev, pre-release) or prod (tag vX.Y.Z, behind the prod environment)"
+        type: choice
+        options: [dev, prod]
+        default: dev
+      version:
+        description: "Version X.Y.Z (empty: the next patch after the highest existing tag of that target)"
+        type: string
+        required: false
 
 permissions:
   contents: read
 
+# Hand-started runs queue one after the other, so two cannot choose the same next version. A tag push is grouped by its tag; the build job also holds the tag name (below).
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'release-dispatch' || format('release-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Hand start only. Runs on Linux before any Windows minute is spent. Inputs reach the script through env, never the script text.
+  guard:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
+      target: ${{ steps.pick.outputs.target }}
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Refuse anything but development, a bad version or an existing tag
+        id: pick
+        shell: pwsh
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:REF -ne "refs/heads/development") { throw "a release is made from development only; this run is on $env:REF" }
+          $target = "$env:INPUT_TARGET"
+          if ($target -notin @("dev", "prod")) { throw "target must be dev or prod" }
+          $suffix = if ($target -eq "dev") { "-dev" } else { "" }
+          $version = "$env:INPUT_VERSION".Trim()
+          if ($version -ne "" -and $version -notmatch '^\d+\.\d+\.\d+$') { throw "the version must look like 1.2.3" }
+          if ($version -eq "") {
+            $pattern = if ($target -eq "dev") { '^v(\d+\.\d+\.\d+)-dev$' } else { '^v(\d+\.\d+\.\d+)$' }
+            $found = @(git tag --list "v*" | ForEach-Object { if ($_ -match $pattern) { [version]$Matches[1] } })
+            if ($found.Count -eq 0) { throw "there is no $target tag to count from: give the version" }
+            $highest = ($found | Sort-Object -Descending)[0]
+            $version = "{0}.{1}.{2}" -f $highest.Major, $highest.Minor, ($highest.Build + 1)
+          }
+          $tag = "v$version$suffix"
+          # The remote is asked, not only the local copy of the tags.
+          $remote = git ls-remote --tags origin "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw "could not read the tags of the repository" }
+          if ("$remote".Trim() -ne "") { throw "the tag $tag already exists; a tag is never moved, so pick another version" }
+          Write-Host "Releasing $tag ($target) from $env:SHA"
+          "tag=$tag", "version=$version", "target=$target", "sha=$env:SHA" >> $env:GITHUB_OUTPUT
+
+  # The two existing check workflows, called on the commit being released. Skipped on a tag push (installer.yml starts by itself on the tag).
+  ci:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  installer:
+    needs: guard
+    uses: ./.github/workflows/installer.yml
+    permissions:
+      contents: read
+
+  build:
+    # Runs after the checks on a hand start; on a tag push those jobs are skipped, which does not stop it.
+    needs: [guard, ci, installer]
+    if: ${{ !cancelled() && !failure() }}
     runs-on: windows-latest
-    # The environment is named by the tag; its variable API_URL holds that environment's API address (not a secret).
-    environment: ${{ endsWith(github.ref_name, '-dev') && 'dev' || 'prod' }}
+    # The same tag name cannot be built twice at once, whichever way it was started.
+    concurrency:
+      group: release-build-${{ needs.guard.outputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    # The environment is named by the target (hand start) or by the tag; its variable API_URL holds that environment's API address (not a secret).
+    environment: ${{ needs.guard.outputs.target || (endsWith(github.ref_name, '-dev') && 'dev' || 'prod') }}
     env:
       API_URL: ${{ vars.API_URL }}
-      TARGET: ${{ endsWith(github.ref_name, '-dev') && 'dev' || 'prod' }}
+      TARGET: ${{ needs.guard.outputs.target || (endsWith(github.ref_name, '-dev') && 'dev' || 'prod') }}
       # The tag is read from the environment, never pasted into the PowerShell text.
-      TAG_NAME: ${{ github.ref_name }}
+      TAG_NAME: ${{ needs.guard.outputs.tag || github.ref_name }}
       # The secrets context cannot be used in a step's if: it is read here once.
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CODE_SIGNING_CERT != '' }}
       HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
@@ -124,19 +205,74 @@ jobs:
           Get-Content out/SHA256SUMS
           if (-not (Select-String -Path out/SHA256SUMS -Pattern "  OccipLabConnectorSetup.exe$" -Quiet)) { throw "SHA256SUMS does not list OccipLabConnectorSetup.exe" }
 
+      - name: The release notes
+        shell: pwsh
+        run: |
+          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download OccipLabConnectorSetup.exe to install it. OccipLabConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i OccipLabConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
+          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (OccipLabConnectorSetup.exe and OccipLabConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
+          Set-Content -Path notes.txt -Value $notes -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            out/
+            notes.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  # Hand start only. The one job that can write to this repository. Runs after the build, so a failed build leaves no tag.
+  tag:
+    needs: [guard, build]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the built commit (never moved, never forced)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          SHA: ${{ needs.guard.outputs.sha }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+(-dev)?$' -or $env:SHA -notmatch '^[0-9a-f]{40}$') { throw "no tag or commit from the guard" }
+          # Creating a ref that exists fails; a re-run after the tag was made reuses it only when it marks the same commit.
+          $existing = gh api "repos/$env:REPO/git/ref/tags/$env:TAG" --jq '.object.sha' 2>$null
+          if ($LASTEXITCODE -eq 0 -and "$existing".Trim() -ne "") {
+            if ("$existing".Trim() -ne $env:SHA) { throw "the tag $env:TAG exists on another commit ($existing); it is never moved" }
+            Write-Host "The tag $env:TAG already marks $env:SHA; continuing."
+            exit 0
+          }
+          gh api -X POST "repos/$env:REPO/git/refs" -f "ref=refs/tags/$env:TAG" -f "sha=$env:SHA" --silent
+          if ($LASTEXITCODE -ne 0) { throw "the tag was not created" }
+          Write-Host "Created $env:TAG on $env:SHA"
+
+  draft:
+    needs: [guard, build, tag]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ needs.guard.outputs.tag || github.ref_name }}
+      TARGET: ${{ needs.guard.outputs.target || (endsWith(github.ref_name, '-dev') && 'dev' || 'prod') }}
+      VERSION: ${{ needs.guard.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
       - name: Create the draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
-          $notes = "OccipLab Connector ${{ steps.version.outputs.version }} for Windows, built for the $env:TARGET environment (it pairs with $($env:API_URL.Trim().TrimEnd('/'))). Download OccipLabConnectorSetup.exe to install it. OccipLabConnector.msi is the same installer without the setup window, for silent installs by IT (msiexec /i OccipLabConnector.msi /qn). Check the downloads against SHA256SUMS before you run them."
-          if ($env:HAS_SIGNING_CERT -ne "true") { $notes += " These installers (OccipLabConnectorSetup.exe and OccipLabConnector.msi) are not signed yet: Windows SmartScreen will ask you to confirm." }
+          $version = if ($env:VERSION) { $env:VERSION } else { $env:TAG_NAME.TrimStart("v") -replace '-dev$', '' }
           $files = @(Get-ChildItem out -File | ForEach-Object FullName)
           $ghArgs = @($env:TAG_NAME) + $files + @(
             "--repo", "OccipTera/occiptera-cv-connector-releases",
             "--draft",
-            "--title", "OccipLab Connector ${{ steps.version.outputs.version }} ($env:TARGET)",
-            "--notes", $notes
+            "--title", "OccipLab Connector $version ($env:TARGET)",
+            "--notes-file", "notes.txt"
           )
           # A development build is marked pre-release, so it is never shown as the latest release.
           if ($env:TARGET -eq "dev") { $ghArgs += "--prerelease" }
