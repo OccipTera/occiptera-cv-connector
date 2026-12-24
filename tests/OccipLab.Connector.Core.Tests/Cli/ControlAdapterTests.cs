@@ -28,11 +28,14 @@ public sealed class ControlAdapterTests : IDisposable
 
         public Exception? PairError { get; set; }
 
+        public Action? OnPair { get; set; }
+
         public List<PairRequest> Pairs { get; } = [];
 
         public Task<PairResponse> PairAsync(PairRequest request, CancellationToken cancellationToken)
         {
             Pairs.Add(request);
+            OnPair?.Invoke();
             if (PairError is not null)
             {
                 throw PairError;
@@ -233,6 +236,55 @@ public sealed class ControlAdapterTests : IDisposable
         {
             Assert.Contains(PairFailure.ServerAddressRefused, streams.ErrText);
         }
+    }
+
+    [Fact]
+    public async Task Outside_dev_a_foreign_current_address_is_never_sent_the_code()
+    {
+        // address.Current is a foreign address (stored or from run --api); a pipe pairing with no address must still go to the built-in one.
+        _address.Current = new Uri("https://foreign.test");
+        var previous = _address.Current;
+        var seen = new List<string>();
+        _api.OnPair = () => seen.Add(_address.Current.Host);
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), Baked);
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal(["api.example.com"], seen);
+    }
+
+    [Fact]
+    public async Task Outside_dev_a_failed_pairing_puts_a_foreign_current_address_back()
+    {
+        _address.Current = new Uri("https://foreign.test");
+        _api.PairAnswer = null;
+
+        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal(new Uri("https://foreign.test"), _address.Current);
+    }
+
+    [Fact]
+    public async Task In_dev_the_current_address_is_still_used_when_none_is_given()
+    {
+        var control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", _address, development: true, _log, bakedApiUrl: Baked);
+        _address.Current = new Uri("https://stored.test");
+        var seen = new List<string>();
+        _api.OnPair = () => seen.Add(_address.Current.Host);
+        _secrets.Credential = null;
+        _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://stored.test");
+
+        var outcome = await control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+
+        Assert.True(outcome.Ok);
+        Assert.Equal(["stored.test"], seen);
     }
 
     [Fact]
@@ -569,7 +621,13 @@ public sealed class ControlAdapterTests : IDisposable
         _secrets.Credential = null;
         _api.PairAnswer = new PairResponse("AG1", "PL1", new Secret(Credential), "https://api.example.com");
 
-        var outcome = await _control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
+        var control = new ControlAdapter(
+            _loop, _api, _configStore, _secrets, _probe, "0.1.0",
+            new DoctorRunner(_probe, _api, _secrets, _configStore, "0.1.0",
+                _ => Task.FromResult(100L * 1024 * 1024 * 1024), (_, _) => Task.FromResult(true), null),
+            "/tmp/logs", _address, development: false, _log, bakedApiUrl: OccipLab.Connector.Cli.Defaults.PlaceholderApiBaseUrl);
+
+        var outcome = await control.PairAsync("ABCDEF12", "Desk PC", null, CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal(OccipLab.Connector.Cli.ApiUrlPolicy.NoAddressMessage, outcome.Message);

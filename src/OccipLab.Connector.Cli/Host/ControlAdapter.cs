@@ -213,24 +213,32 @@ public sealed class ControlAdapter(
         var config = await configStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var previous = address.Current;
 
-        // The address this pairing would use must be a real one: the placeholder is never contacted (it would only fail with a DNS error).
-        var target = apiBaseUrl ?? previous.ToString();
+        // Outside --dev the code only ever goes to the address built into this copy, never to the stored or a given one.
+        // In dev the given address, or the current one, is used.
+        var baked = bakedApiUrl ?? Defaults.ApiBaseUrl;
+        var target = development ? (apiBaseUrl ?? previous.ToString()) : baked;
         if (ApiUrlPolicy.MustNotBeUsed(target, development))
         {
             log?.Warning("the pairing was refused: this build has no API address");
             return new PairOutcome(false, ApiUrlPolicy.NoAddressMessage, null);
         }
 
-        if (apiBaseUrl is not null)
+        if (apiBaseUrl is not null || !development)
         {
-            // An unpaired service has no address of its own: the one given is checked by the same rules a start is (https, not this computer,
-            // unless the service runs in development mode), then used for this pairing.
+            // The address given is checked by the rules a start applies (https, not this computer, unless in development mode) and, outside
+            // development, must be the built-in one; it is then used for this pairing.
             try
             {
-                address.Current = new Uri(ApiUrlPolicy.EnforcePairTarget(apiBaseUrl, development, bakedApiUrl));
+                if (apiBaseUrl is not null)
+                {
+                    ApiUrlPolicy.EnforcePairTarget(apiBaseUrl, development, baked);
+                }
+
+                address.Current = new Uri(development ? apiBaseUrl! : ApiUrlPolicy.EnforcePairTarget(baked, development, baked));
             }
             catch (UsageException ex)
             {
+                address.Current = previous;
                 return new PairOutcome(false, ex.Message, null);
             }
         }
@@ -265,7 +273,7 @@ public sealed class ControlAdapter(
                 throw new UsageException("the server named an address that is not valid");
             }
 
-            ApiUrlPolicy.EnforcePairTarget(response.ApiBaseUrl, development, bakedApiUrl);
+            ApiUrlPolicy.EnforcePairTarget(response.ApiBaseUrl, development, baked);
             if (ApiUrlPolicy.MustNotBeUsed(response.ApiBaseUrl, development))
             {
                 throw new UsageException("the server named an address that cannot be reached");

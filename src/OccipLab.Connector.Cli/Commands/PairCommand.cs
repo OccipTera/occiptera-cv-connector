@@ -76,7 +76,7 @@ public sealed class PairCommand : Command
     {
         var configStore = new JsonConfigStore(context.Paths);
         var secrets = SecretStoreFactory.Create(context.Paths);
-        using var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         var api = new ConnectorApiClient(new Uri(url), http, secrets, new Host.RealClock());
         return await PairDirectlyAsync(context, api, secrets, configStore, code, name, dev, cancellationToken).ConfigureAwait(false);
     }
