@@ -27,7 +27,8 @@ public sealed class ControlAdapter(
     bool development,
     ILog? log = null,
     IClock? clock = null,
-    IRuntimeDownloads? downloads = null) : IConnectorControl
+    IRuntimeDownloads? downloads = null,
+    string? bakedApiUrl = null) : IConnectorControl
 {
     /// <summary>What a window can show: more is cut, so an answer always fits the pipe's line (<see cref="PipeJson.MaxLineBytes"/>).</summary>
     public const int MaxRuns = 8;
@@ -226,7 +227,7 @@ public sealed class ControlAdapter(
             // unless the service runs in development mode), then used for this pairing.
             try
             {
-                address.Current = new Uri(ApiUrlPolicy.Enforce(apiBaseUrl, development));
+                address.Current = new Uri(ApiUrlPolicy.EnforcePairTarget(apiBaseUrl, development, bakedApiUrl));
             }
             catch (UsageException ex)
             {
@@ -264,7 +265,7 @@ public sealed class ControlAdapter(
                 throw new UsageException("the server named an address that is not valid");
             }
 
-            ApiUrlPolicy.Enforce(response.ApiBaseUrl, development);
+            ApiUrlPolicy.EnforcePairTarget(response.ApiBaseUrl, development, bakedApiUrl);
             if (ApiUrlPolicy.MustNotBeUsed(response.ApiBaseUrl, development))
             {
                 throw new UsageException("the server named an address that cannot be reached");
