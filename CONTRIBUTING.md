@@ -19,7 +19,7 @@ Tests need no GPU and no network: the API, the process runner, the GPU probe, th
 - `src/OccipLab.Connector.Cli`: the `occiplab-connector` executable (commands and the service host).
 - `src/OccipLab.Connector.Tray`: the WPF tray (a themed flyout, the pairing and checks windows, the main window); view models hold the logic and the windows are thin.
 - `installer/`: the WiX MSI, the setup.exe's bootstrapper application and its Burn bundle; `build/publish.ps1` publishes the executables and builds the MSI and `OccipLabConnectorSetup-<version>.exe` (`build/build-bundle.ps1`; `build/sign.ps1` signs, only when a certificate is given). `.github/workflows/installer.yml` tests install, upgrade and uninstall of both on a release tag or by hand (`build/check-setup.ps1`).
-- A release is started by hand: Actions, Release, Run workflow, on `development` (target `dev` or `prod`, optional version). It checks, builds, tags the built commit and makes a draft release; publishing the draft is a person's step. Do not tag or push a tag yourself.
+- A release is started by hand: Actions, Release, Run workflow, on `development` (target `dev` or `prod`, optional version). It checks, builds, tags the built commit (an annotated tag, made through the API) and makes a draft release; publishing the draft is a person's step. Do not tag or push a tag yourself.
 - `tests/`: xUnit projects.
 
 ## Rules that matter

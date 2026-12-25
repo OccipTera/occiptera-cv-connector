@@ -4,9 +4,9 @@ name: Release
 # checksums and creates a DRAFT release in the public releases-only repository. A person reads the draft and publishes it by hand.
 #
 # By hand (workflow_dispatch): the job guard refuses any ref but development, a bad version and a tag that exists; ci and installer run the check workflows; build
-# builds the checked commit; tag then creates the tag on exactly that commit (never moved, never forced); draft makes the draft release. No local tag or push.
+# builds the checked commit; tag then creates an annotated tag (message names the version and target, tagger github-actions[bot]) on exactly that commit through the API (never moved, never forced); draft makes the draft release. No local tag or push.
 # Inputs: target (dev or prod) and an optional version X.Y.Z; empty means the next patch after the highest existing tag of that target.
-# A run that fails after the tag exists is continued with "Re-run failed jobs": the tag job reuses the tag only when it points at the same commit. "Re-run all jobs" stops at the guard (the tag exists).
+# A run that fails after the tag exists is continued with "Re-run failed jobs": the tag job reuses the tag, lightweight or annotated, only when it resolves to the same commit. "Re-run all jobs" stops at the guard (the tag exists).
 # The installer check called here runs without the signing secrets: it is not a signature check; build signs and verifies the real files.
 # This workflow never publishes: the draft is published by a person.
 #
@@ -230,25 +230,52 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Tag the built commit (never moved, never forced)
+      - name: Tag the built commit (annotated, never moved, never forced)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.tag }}
           SHA: ${{ needs.guard.outputs.sha }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          TARGET: ${{ needs.guard.outputs.target }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           if ($env:TAG -notmatch '^v\d+\.\d+\.\d+(-dev)?$' -or $env:SHA -notmatch '^[0-9a-f]{40}$') { throw "no tag or commit from the guard" }
-          # Creating a ref that exists fails; a re-run after the tag was made reuses it only when it marks the same commit.
-          $existing = gh api "repos/$env:REPO/git/ref/tags/$env:TAG" --jq '.object.sha' 2>$null
-          if ($LASTEXITCODE -eq 0 -and "$existing".Trim() -ne "") {
-            if ("$existing".Trim() -ne $env:SHA) { throw "the tag $env:TAG exists on another commit ($existing); it is never moved" }
+          # Creating a ref that exists fails; a re-run after the tag was made reuses it only when it resolves to the same commit.
+          # A lightweight tag points at the commit; an annotated tag points at a tag object, which is followed (at most 3 levels) to its commit.
+          $type = ""; $obj = ""
+          $ref = gh api "repos/$env:REPO/git/ref/tags/$env:TAG" --jq '.object.type, .object.sha' 2>$null
+          if ($LASTEXITCODE -eq 0 -and @($ref).Count -eq 2) {
+            $type, $obj = @($ref)
+            for ($i = 0; $i -lt 3 -and $type -eq "tag"; $i++) {
+              $next = gh api "repos/$env:REPO/git/tags/$obj" --jq '.object.type, .object.sha'
+              if ($LASTEXITCODE -ne 0) { throw "could not read the tag object $obj of $env:TAG" }
+              $type, $obj = @($next)
+            }
+            if ($type -ne "commit") { throw "the tag $env:TAG exists and does not resolve to a commit; it is never moved" }
+            if ($obj -ne $env:SHA) { throw "the tag $env:TAG exists on another commit ($obj); it is never moved" }
             Write-Host "The tag $env:TAG already marks $env:SHA; continuing."
             exit 0
           }
-          gh api -X POST "repos/$env:REPO/git/refs" -f "ref=refs/tags/$env:TAG" -f "sha=$env:SHA" --silent
+          # The tag object first (message and tagger fixed here), then the ref that points at it. Sent as a JSON body so the message keeps its line breaks.
+          $message = "OccipLab Connector $env:VERSION ($env:TARGET)`n`nRelease tag $env:TAG for the $env:TARGET build of commit $env:SHA, made by the Release workflow run $env:RUN_ID."
+          $body = [ordered]@{
+            tag     = $env:TAG
+            message = $message
+            object  = $env:SHA
+            type    = "commit"
+            tagger  = [ordered]@{
+              name  = "github-actions[bot]"
+              email = "41898282+github-actions[bot]@users.noreply.github.com"
+              date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            }
+          } | ConvertTo-Json -Depth 4 -Compress
+          $tagSha = $body | gh api -X POST "repos/$env:REPO/git/tags" --input - --jq '.sha'
+          if ($LASTEXITCODE -ne 0 -or "$tagSha".Trim() -notmatch '^[0-9a-f]{40}$') { throw "the tag object was not created" }
+          gh api -X POST "repos/$env:REPO/git/refs" -f "ref=refs/tags/$env:TAG" -f "sha=$("$tagSha".Trim())" --silent
           if ($LASTEXITCODE -ne 0) { throw "the tag was not created" }
-          Write-Host "Created $env:TAG on $env:SHA"
+          Write-Host "Created the annotated tag $env:TAG ($("$tagSha".Trim())) on $env:SHA"
 
   draft:
     needs: [guard, build, tag]
