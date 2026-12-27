@@ -372,10 +372,11 @@ public sealed class LayerStore
     /// A layer is deleted marker first, then folder, under its per-digest download lock; a layer whose lock is held or whose delete fails is
     /// counted and skipped, never thrown. No path is logged or put in an exception message.
     /// </summary>
+    /// <param name="isProtected">Asked for a digest just before it is deleted, under its lock: true skips it (a run or a fetch took it since the pass began).</param>
     /// <param name="maxBytes">At most this many bytes of layer cache to keep; zero or less means no limit.</param>
     public async Task<SweepResult> SweepAsync(
         string layersRoot, IReadOnlySet<string> listed, IReadOnlySet<string> inUse, IReadOnlySet<string> grace,
-        long maxBytes, CancellationToken cancellationToken)
+        long maxBytes, CancellationToken cancellationToken, Func<string, bool>? isProtected = null)
     {
         ArgumentNullException.ThrowIfNull(layersRoot);
         ArgumentNullException.ThrowIfNull(listed);
@@ -395,12 +396,14 @@ public sealed class LayerStore
 
         var deleted = 0;
         var skipped = 0;
+        var gone = new HashSet<SweepCandidate>();
 
         foreach (var candidate in deletable)
         {
-            if (await DeleteLayerAsync(candidate, cancellationToken).ConfigureAwait(false))
+            if (await DeleteLayerAsync(candidate, isProtected, cancellationToken).ConfigureAwait(false))
             {
                 deleted++;
+                gone.Add(candidate);
             }
             else
             {
@@ -410,7 +413,7 @@ public sealed class LayerStore
 
         // Rule 3: the sizes (and so the walk of every layer folder) are computed only when a grace candidate could be deleted.
         var remaining = 0L;
-        if (inGrace.Count > 0)
+        if (inGrace.Count > 0 || maxBytes > 0)
         {
             foreach (var candidate in candidates)
             {
@@ -418,7 +421,7 @@ public sealed class LayerStore
                 candidate.LastWriteUtc = LastWriteUtcOf(candidate);
             }
 
-            remaining = candidates.Where(c => !deletable.Contains(c)).Sum(c => c.Size);
+            remaining = candidates.Where(c => !gone.Contains(c)).Sum(c => c.Size);
             if (maxBytes > 0 && remaining > maxBytes)
             {
                 foreach (var candidate in inGrace.OrderBy(c => c.LastWriteUtc).ThenBy(c => c.Digest, StringComparer.Ordinal))
@@ -428,10 +431,10 @@ public sealed class LayerStore
                         break;
                     }
 
-                    if (await DeleteLayerAsync(candidate, cancellationToken).ConfigureAwait(false))
+                    if (await DeleteLayerAsync(candidate, isProtected, cancellationToken).ConfigureAwait(false))
                     {
                         deleted++;
-                                remaining -= candidate.Size;
+                        remaining -= candidate.Size;
                     }
                     else
                     {
@@ -493,7 +496,7 @@ public sealed class LayerStore
     /// Deletes one layer under its per-digest download lock: the marker first, then the folder (or just the file for a code layer). Returns false
     /// when the lock is held or the delete fails with an IO or access error, so the caller counts it as skipped and moves on; a cancelled token throws.
     /// </summary>
-    private async Task<bool> DeleteLayerAsync(SweepCandidate candidate, CancellationToken cancellationToken)
+    private async Task<bool> DeleteLayerAsync(SweepCandidate candidate, Func<string, bool>? isProtected, CancellationToken cancellationToken)
     {
         var gate = _locks.GetOrAdd(candidate.Digest, _ => new SemaphoreSlim(1, 1));
         if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
@@ -503,6 +506,11 @@ public sealed class LayerStore
 
         try
         {
+            if (isProtected is not null && isProtected(candidate.Digest))
+            {
+                return false;
+            }
+
             if (candidate.IsFolder)
             {
                 // The folder could have become a reparse point (a link) since it was collected; never follow or delete one.

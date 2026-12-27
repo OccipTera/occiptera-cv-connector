@@ -52,6 +52,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     /// <summary>The latest listed-layers record per role, in memory; a role absent from it is read from disk the first time it is needed.</summary>
     private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _records = new(StringComparer.Ordinal);
 
+    /// <summary>The manifest of the version of each role that was made present last: the one the machine keeps as current.</summary>
+    private readonly ConcurrentDictionary<string, BundleManifest> _latest = new(StringComparer.Ordinal);
+
     /// <summary>One sweep at a time: a sweep that finds the gate busy is skipped, and the next download sweeps.</summary>
     private int _sweeping;
 
@@ -319,52 +322,48 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     /// </summary>
     private async Task SweepAsync(CancellationToken cancellationToken)
     {
+        // Listed is only what the machine keeps as current: per role the latest verified version, or (after a restart, before anything was
+        // verified) the role's record on disk. An older version is not listed: it falls to the grace hour, then to oldest-first deletion when the
+        // cache is over its limit, and then to deletion as unlisted. A version a run or a fetch holds is protected through inUse, not listed.
         var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in Roles)
         {
-            // A role is known by its record, or by a manifest this runtime verified (its layers are listed then). A role with neither is unknown: a
-            // manifest that was only read (a presence check) says nothing about which version the machine runs, so it never counts as an empty list.
-            var record = GetRecord(role);
-            var known = record is not null;
-            if (record is not null)
+            // A role with neither a latest verified manifest nor a record is unknown: a manifest that was only read (a presence check) says
+            // nothing about which version the machine runs, so it never counts as an empty list.
+            if (_latest.TryGetValue(role, out var latest))
+            {
+                AddLayers(listed, latest);
+            }
+            else if (GetRecord(role) is { } record)
             {
                 foreach (var digest in record)
                 {
                     listed.Add(digest);
                 }
             }
-
-            foreach (var (key, manifest) in _verified)
-            {
-                if (key.Role == role)
-                {
-                    known = true;
-                    AddLayers(listed, manifest);
-                }
-            }
-
-            if (!known)
+            else
             {
                 return; // knowledge of the manifests is incomplete: deleting by digest would be a guess
             }
         }
 
-        // A manifest that was read but not verified (a presence check about to be followed by a download) is still never deleted from under it.
-        foreach (var manifest in _manifests.Values)
-        {
-            AddLayers(listed, manifest);
-        }
-
-        var inUse = new HashSet<string>(StringComparer.Ordinal);
-        AddInUse(inUse, _inUse);
-        AddInUse(inUse, _fetching);
-
+        var inUse = InUseDigests();
         var grace = GraceDigests();
-        var result = await _store.SweepAsync(_paths.Layers, listed, inUse, grace, _cacheMaxBytes, cancellationToken).ConfigureAwait(false);
+        // Just before a layer is deleted the in-use set is read again: a run or a fetch that started since this pass began keeps its layers.
+        var result = await _store.SweepAsync(
+            _paths.Layers, listed, inUse, grace, _cacheMaxBytes, cancellationToken, digest => InUseDigests().Contains(digest)).ConfigureAwait(false);
         if (_cacheMaxBytes > 0 && result.RemainingBytes > _cacheMaxBytes)
         {
             CacheOverLimit?.Invoke(result.RemainingBytes, _cacheMaxBytes);
         }
+    }
+
+    private HashSet<string> InUseDigests()
+    {
+        var inUse = new HashSet<string>(StringComparer.Ordinal);
+        AddInUse(inUse, _inUse);
+        AddInUse(inUse, _fetching);
+        return inUse;
     }
 
     private static void AddLayers(HashSet<string> digests, BundleManifest manifest)
@@ -438,6 +437,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     /// </summary>
     private void RecordListed(string role, BundleManifest manifest)
     {
+        _latest[role] = manifest;
         var digests = manifest.Layers.Select(l => l.Sha256).ToList();
         if (GetRecord(role) is { } previous)
         {

@@ -1,7 +1,12 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OccipLab.Connector.Bundles;
 using OccipLab.Connector.Api;
 using OccipLab.Connector.Security;
 using OccipLab.Connector.Core.Tests.Fakes;
@@ -38,6 +43,7 @@ public sealed class RuntimeSweepTests : IDisposable
     public void Dispose()
     {
         _blob.Dispose();
+        _release.Dispose();
         if (Directory.Exists(_data))
         {
             Directory.Delete(_data, recursive: true);
@@ -66,8 +72,54 @@ public sealed class RuntimeSweepTests : IDisposable
 
     private NativeWorkloadRuntime NewRuntime(IProcessSandbox sandbox, params string[] roles) => new(
         _source, new HttpClient(_blob),
-        [Convert.FromBase64String(File.ReadAllText(Path.Combine(Fixture, "public-key.b64")))],
+        [Convert.FromBase64String(File.ReadAllText(Path.Combine(Fixture, "public-key.b64"))), _release.ExportSubjectPublicKeyInfo()],
         _paths, sandbox, "win-x64", roles, maxParallelRanges: 1, clock: new FakeClock { AutoAdvance = true });
+
+    private readonly ECDsa _release = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+    /// <summary>A second version of the tracking bundle, signed with the test's own key, whose three layers are all different from the fixture's.</summary>
+    private BundleLinks PublishVersion2()
+    {
+        var layers = new List<(BundleLayer Layer, string File, byte[] Bytes)>();
+        foreach (var (name, kind) in new[] { ("base", "base"), ("tracking", "role"), ("code", "code") })
+        {
+            var bytes = kind == "code" ? RandomNumberGenerator.GetBytes(300) : TarGz(name + "-v2");
+            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            layers.Add((new BundleLayer(name, kind, sha, bytes.Length), "v2-" + name, bytes));
+            _blob.Files["/v2-" + name] = bytes;
+        }
+
+        var manifest = new BundleManifest("tracking", "1.3.0", "win-x64", "tracking_worker.main", layers.Select(l => l.Layer).ToList(),
+            "12.8", "570.65", ["7.0", "8.6"], "0.1.0", ["tracking.run"]);
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, Json.Options);
+        _blob.Files["/v2-manifest.json"] = manifestBytes;
+        _blob.Files["/v2-manifest.sig"] = _release.SignData(manifestBytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        return new BundleLinks("tracking", "1.3.0", "win-x64", Convert.ToHexStringLower(SHA256.HashData(manifestBytes)),
+            new SignedLink("https://blob.example.com/v2-manifest.json?sig=one"), new SignedLink("https://blob.example.com/v2-manifest.sig?sig=one"),
+            layers.Select(l => new BundleLayerLink(l.Layer.Name, l.Layer.Kind, l.Layer.Sha256, l.Layer.SizeBytes, $"https://blob.example.com/{l.File}?sig=one")).ToList(),
+            DateTimeOffset.UtcNow.AddMinutes(30));
+    }
+
+    private static byte[] TarGz(string content)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var tar = new TarWriter(gzip, leaveOpen: true))
+        {
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "file.txt") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) });
+        }
+
+        return output.ToArray();
+    }
+
+    private static FakeClock ClockOf(NativeWorkloadRuntime runtime) =>
+        (FakeClock)typeof(NativeWorkloadRuntime).GetField("_clock", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(runtime)!;
+
+    private bool Present(BundleLinks links) =>
+        links.Layers.All(l => File.Exists(Path.Combine(_paths.Layers, l.Sha256 + ".fcl")) || Directory.Exists(LayerStore.FolderFor(_paths.Layers, l.Sha256)));
+
+    private bool Absent(BundleLinks links) =>
+        links.Layers.All(l => !File.Exists(Path.Combine(_paths.Layers, l.Sha256 + ".fcl")) && !Directory.Exists(LayerStore.FolderFor(_paths.Layers, l.Sha256)));
 
     private static Task RunSweep(NativeWorkloadRuntime runtime) =>
         (Task)typeof(NativeWorkloadRuntime).GetMethod("SweepAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -209,6 +261,72 @@ public sealed class RuntimeSweepTests : IDisposable
 
         Assert.Equal(baseSha, File.ReadAllText(Path.Combine(leftover, ".layer-sha256")).Trim());
         Assert.False(File.Exists(Path.Combine(leftover, "half.bin")));
+    }
+
+    [Fact]
+    public async Task An_older_versions_layers_are_deleted_by_the_next_sweep_once_the_grace_hour_is_over()
+    {
+        var runtime = NewRuntime("tracking");
+        var v1 = _source.Links!;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var v2 = PublishVersion2();
+        _source.Links = v2;
+        await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
+        Assert.True(Present(v1)); // within the grace hour the older version is kept
+        Assert.True(Present(v2));
+
+        ClockOf(runtime).Advance(TimeSpan.FromMinutes(61));
+        await RunSweep(runtime);
+
+        Assert.True(Absent(v1));
+        Assert.True(Present(v2));
+    }
+
+    [Fact]
+    public async Task An_older_versions_layers_go_oldest_first_while_within_grace_and_over_the_limit()
+    {
+        var runtime = NewRuntime("tracking");
+        var v1 = _source.Links!;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var v2 = PublishVersion2();
+        _source.Links = v2;
+        await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
+        var baseV1 = LayerStore.FolderFor(_paths.Layers, v1.Layers.First(l => l.Kind == "base").Sha256);
+        File.WriteAllBytes(Path.Combine(baseV1, "padding.bin"), new byte[4096]);
+        Directory.SetLastWriteTimeUtc(baseV1, DateTime.UtcNow.AddDays(-2)); // the oldest layer of the cache
+
+        var limit = typeof(NativeWorkloadRuntime).GetField("_cacheMaxBytes", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        limit.SetValue(runtime, 3_000L); // far below the cache's size, but above what is left once the padded layer is gone
+
+        await RunSweep(runtime);
+
+        // Oldest first: the padded v1 base layer goes, and deleting stops as soon as the cache is within the limit.
+        Assert.False(Directory.Exists(baseV1));
+        Assert.True(Directory.Exists(LayerStore.FolderFor(_paths.Layers, v1.Layers.First(l => l.Kind == "role").Sha256)));
+        Assert.True(Present(v2));
+    }
+
+    [Fact]
+    public async Task A_run_in_flight_on_an_older_version_keeps_that_versions_layers_after_the_grace_hour()
+    {
+        var sandbox = new AcceptingSandbox();
+        var runtime = NewRuntime(sandbox, "tracking");
+        var v1 = _source.Links!;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var key = await File.ReadAllTextAsync(Path.Combine(Fixture, "code.key"));
+        await using var process = await runtime.StartAsync(
+            new Assignment("1001", "01J1ATTEMPT", "tracking.run", new RuntimeSpec("native", "tracking", "1.2.0", "aa", new Secret(key)),
+                ["GPU-1"], new RunLimits(60, 4096, 10), new Dictionary<string, string>(), new Secret("run-token-value"), 10, 30),
+            CancellationToken.None);
+        var v2 = PublishVersion2();
+        _source.Links = v2;
+        await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
+
+        ClockOf(runtime).Advance(TimeSpan.FromMinutes(61));
+        await RunSweep(runtime);
+
+        Assert.True(Present(v1)); // the run holds v1
+        Assert.True(Present(v2));
     }
 
     private sealed class FileHost : HttpMessageHandler
