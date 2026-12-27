@@ -67,7 +67,10 @@ public interface IPowerRequest
     bool OnBattery { get; }
 }
 
-/// <summary>What the sandbox starts: a child process with a clean environment, and a secret written to its stdin.</summary>
+/// <summary>
+/// What the sandbox starts: a child process with a clean environment, and a secret written to its stdin. When <c>ScratchFolder</c> is set and
+/// <c>ScratchLimitBytes</c> is above zero, the sandbox ends the worker if that folder grows past the limit.
+/// </summary>
 public sealed record ProcessSpec(
     string Executable,
     IReadOnlyList<string> Arguments,
@@ -75,10 +78,12 @@ public sealed record ProcessSpec(
     IReadOnlyDictionary<string, string> Environment,
     Secret StdinLine,
     int MemoryLimitMb,
-    TimeSpan WallClockLimit);
+    TimeSpan WallClockLimit,
+    string? ScratchFolder = null,
+    long ScratchLimitBytes = 0);
 
 /// <summary>How a worker process ended.</summary>
-public sealed record ProcessExit(int ExitCode, bool KilledByTimeout, bool OutOfMemory, string OutputTail);
+public sealed record ProcessExit(int ExitCode, bool KilledByTimeout, bool OutOfMemory, string OutputTail, bool DiskLimitExceeded = false);
 
 public interface IRunningProcess : IAsyncDisposable
 {

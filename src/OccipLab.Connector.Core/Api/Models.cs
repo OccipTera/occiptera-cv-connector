@@ -71,4 +71,5 @@ public static class StopReasons
     public const string Crashed = "crashed";
     public const string Oom = "oom";
     public const string Timeout = "timeout";
+    public const string DiskLimit = "disk_limit";
 }

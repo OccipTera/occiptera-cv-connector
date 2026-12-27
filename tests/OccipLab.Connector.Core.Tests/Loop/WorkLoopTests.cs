@@ -542,6 +542,20 @@ public class WorkLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_process_killed_for_its_disk_limit_is_reported_as_disk_limit_before_any_other_reason()
+    {
+        _api.Assignments.Enqueue(Assignment());
+        var done = RunLoop();
+        await WaitUntilAsync(() => _runtime.Processes.Count >= 1);
+        _runtime.Processes[0].Exit(new ProcessExit(1, true, true, "killed", DiskLimitExceeded: true));
+        await WaitUntilAsync(() => _api.Stopped.Count >= 1);
+        Assert.Equal(StopReasons.DiskLimit, _api.Stopped.Single().Reason);
+        Assert.Equal("disk_limit", StopReasons.DiskLimit);
+        _cts.Cancel();
+        await CompleteAsync(done);
+    }
+
+    [Fact]
     public async Task A_process_that_ran_out_of_memory_is_reported_as_oom()
     {
         _api.Assignments.Enqueue(Assignment());

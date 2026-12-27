@@ -96,6 +96,9 @@ public static class WorkerLauncher
             env,
             new Secret(token),
             assignment.Limits.RamMb,
-            TimeSpan.FromMinutes(assignment.Limits.MaxRuntimeMinutes));
+            TimeSpan.FromMinutes(assignment.Limits.MaxRuntimeMinutes),
+            // The run folder is the scratch space: the sandbox ends the worker if it grows past the assignment's disk limit.
+            paths.RunFolder,
+            (long)assignment.ScratchGb * 1024 * 1024 * 1024);
     }
 }

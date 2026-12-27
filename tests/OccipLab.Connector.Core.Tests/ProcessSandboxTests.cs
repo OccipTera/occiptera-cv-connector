@@ -142,4 +142,165 @@ public class ProcessSandboxTests
         Assert.True(exit.OutOfMemory);
         Assert.Equal(1, exit.ExitCode);
     }
+
+    // ---- the run's disk limit (#521) ----
+
+    private static string NewScratch()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "occiplab-scratch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static (string Exe, string[] Args) WriteThenSleep(int bytes) => OperatingSystem.IsWindows()
+        ? ("cmd.exe", ["/c", $"fsutil file createnew big.bin {bytes} > nul & ping -n 40 127.0.0.1 > nul"])
+        : ("/bin/sh", ["-c", $"head -c {bytes} /dev/zero > big.bin; sleep 40"]);
+
+    private static ProcessSpec ScratchSpec((string Exe, string[] Args) command, string scratch, long limitBytes, TimeSpan? clock = null) =>
+        Spec(command) with { WorkingDirectory = scratch, WallClockLimit = clock ?? TimeSpan.FromSeconds(60), ScratchFolder = scratch, ScratchLimitBytes = limitBytes };
+
+    [Fact]
+    public async Task A_worker_that_writes_past_its_disk_limit_is_killed_and_reported_with_the_flag()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100)).Start(ScratchSpec(WriteThenSleep(3_000_000), scratch, 1_000_000));
+            var started = Stopwatch.StartNew();
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var exit = await process.WaitAsync(cancel.Token);
+            Assert.True(exit.DiskLimitExceeded);
+            Assert.False(exit.KilledByTimeout);
+            Assert.True(started.Elapsed < TimeSpan.FromSeconds(25), "the worker should have been killed within a few polls");
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_worker_under_its_disk_limit_is_left_alone()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            var command = OperatingSystem.IsWindows()
+                ? ("cmd.exe", new[] { "/c", "echo small > small.txt & ping -n 3 127.0.0.1 > nul" })
+                : ("/bin/sh", new[] { "-c", "echo small > small.txt; sleep 1" });
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100)).Start(ScratchSpec(command, scratch, 1_000_000));
+            var exit = await process.WaitAsync(CancellationToken.None);
+            Assert.False(exit.DiskLimitExceeded);
+            Assert.Equal(0, exit.ExitCode);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_run_that_was_stopped_is_not_flagged_when_the_folder_grows_afterwards()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100)).Start(ScratchSpec(SleepForAWhile(), scratch, 1_000_000));
+            await Task.Delay(300);
+            process.KillTree(); // the run was cancelled
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var exit = await process.WaitAsync(cancel.Token);
+            await File.WriteAllBytesAsync(Path.Combine(scratch, "late.bin"), new byte[3_000_000]);
+            await Task.Delay(500); // several polls with the folder over the limit
+            Assert.False(exit.DiskLimitExceeded);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_run_that_finished_is_not_flagged_when_the_folder_is_over_the_limit_at_the_end()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            var command = OperatingSystem.IsWindows()
+                ? ("cmd.exe", new[] { "/c", "exit /b 0" })
+                : ("/bin/sh", new[] { "-c", "exit 0" });
+            await File.WriteAllBytesAsync(Path.Combine(scratch, "big.bin"), new byte[3_000_000]);
+            // A long poll: the worker is gone before the first measurement, so nothing is killed or flagged.
+            await using var process = new ProcessSandbox(TimeSpan.FromSeconds(2)).Start(ScratchSpec(command, scratch, 1_000_000));
+            var exit = await process.WaitAsync(CancellationToken.None);
+            Assert.False(exit.DiskLimitExceeded);
+            Assert.Equal(0, exit.ExitCode);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_link_to_a_large_folder_is_not_counted_and_a_large_file_is()
+    {
+        var outside = NewScratch();
+        var scratch = NewScratch();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(outside, "huge.bin"), new byte[3_000_000]);
+            var link = Path.Combine(scratch, "link");
+            if (OperatingSystem.IsWindows())
+            {
+                using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{outside}\"")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+                mklink.WaitForExit();
+                Assert.Equal(0, mklink.ExitCode);
+            }
+            else
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+
+            File.WriteAllBytes(Path.Combine(scratch, "small.bin"), new byte[1000]);
+            Assert.False(DiskUsage.ExceedsLimit(scratch, 1_000_000));
+            Directory.CreateDirectory(Path.Combine(scratch, "tmp", "deep"));
+            File.WriteAllBytes(Path.Combine(scratch, "tmp", "deep", "big.bin"), new byte[1_500_000]);
+            Assert.True(DiskUsage.ExceedsLimit(scratch, 1_000_000));
+        }
+        finally
+        {
+            // Remove the link first so deleting the run folder never reaches the outside folder.
+            var link = Path.Combine(scratch, "link");
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            Directory.Delete(scratch, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_missing_folder_is_not_over_the_limit_and_does_not_throw()
+    {
+        Assert.False(DiskUsage.ExceedsLimit(Path.Combine(Path.GetTempPath(), "occiplab-gone-" + Guid.NewGuid().ToString("N")), 10));
+    }
+
+    [Fact]
+    public async Task The_run_folder_can_still_be_removed_right_after_the_worker_was_killed_over_the_limit()
+    {
+        var scratch = NewScratch();
+        await using (var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100)).Start(ScratchSpec(WriteThenSleep(3_000_000), scratch, 1_000_000)))
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var exit = await process.WaitAsync(cancel.Token);
+            Assert.True(exit.DiskLimitExceeded);
+        }
+
+        Directory.Delete(scratch, recursive: true); // as the run cleanup does
+        Assert.False(Directory.Exists(scratch));
+    }
 }
