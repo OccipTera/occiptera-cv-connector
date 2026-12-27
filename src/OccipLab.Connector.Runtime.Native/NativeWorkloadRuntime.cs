@@ -40,6 +40,23 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private readonly ConcurrentDictionary<(string Role, string Version), (BundleLinks Links, DateTimeOffset At)> _links = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _manifestGates = new();
 
+    /// <summary>When each (role, version) was last made present, for the sweep's grace window (the last hour).</summary>
+    private readonly ConcurrentDictionary<(string Role, string Version), DateTimeOffset> _ensuredAt = new();
+
+    /// <summary>How many <see cref="FetchAsync"/> calls are running per (role, version): a bundle being fetched is in use.</summary>
+    private readonly ConcurrentDictionary<(string Role, string Version), int> _fetching = new();
+
+    /// <summary>How many runs are in flight per (role, version): a bundle a run holds is in use, however old its manifest is.</summary>
+    private readonly ConcurrentDictionary<(string Role, string Version), int> _inUse = new();
+
+    /// <summary>The latest listed-layers record per role, in memory; a role absent from it is read from disk the first time it is needed.</summary>
+    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _records = new(StringComparer.Ordinal);
+
+    /// <summary>One sweep at a time: a sweep that finds the gate busy is skipped, and the next download sweeps.</summary>
+    private int _sweeping;
+
+    private readonly long _cacheMaxBytes;
+
     /// <summary>
     /// The roles this runtime runs, from the connector's config: a new workload needs no connector release, so the list is what the
     /// machine was told to run, not what the code knows.
@@ -57,7 +74,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         IClock? clock = null,
         Func<long>? installedRamMb = null,
         int rangeBytes = LayerDownloader.RangeBytes,
-        IRunnerAccess? runnerAccess = null)
+        IRunnerAccess? runnerAccess = null,
+        int cacheMaxGb = 50)
     {
         ArgumentNullException.ThrowIfNull(bundles);
         ArgumentNullException.ThrowIfNull(http);
@@ -69,6 +87,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         _http = http;
         _verifier = new ManifestVerifier(trustedKeys);
         _clock = clock ?? new RealClock();
+        _cacheMaxBytes = (long)cacheMaxGb * 1024L * 1024L * 1024L;
         _store = new LayerStore(new LayerDownloader(http, _clock, maxParallelRanges, rangeBytes), runnerAccess);
         _runnerAccess = runnerAccess;
         _paths = paths;
@@ -79,7 +98,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         Roles = roles.Distinct(StringComparer.Ordinal).ToList();
     }
 
-    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
+[GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
     private static partial Regex AttemptId();
 
     public IReadOnlyCollection<string> Roles { get; }
@@ -168,12 +187,18 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
     public async Task FetchAsync(string role, string version, IProgress<BundleProgress>? progress, CancellationToken cancellationToken)
     {
-        var gate = _ensuring.GetOrAdd((role, version), _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var key = (role, version);
+        _fetching.AddOrUpdate(key, 1, (_, count) => count + 1);
+        var downloaded = false;
+        var gate = _ensuring.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        var gateHeld = false;
         try
         {
-            if (_verified.ContainsKey((role, version)))
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            gateHeld = true;
+            if (_verified.ContainsKey(key))
             {
+                _ensuredAt[key] = _clock.UtcNow; // grace time only: the record was written when the bundle was first verified
                 return; // a simultaneous call already made the bundle present
             }
 
@@ -191,6 +216,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
             // Progress is over the layers that are actually downloaded: a layer that is already present costs nothing.
             var missing = manifest.Layers.Where(l => !LayerStore.IsPresent(_paths.Layers, l)).ToList();
+            downloaded = missing.Count > 0;
             var total = missing.Sum(l => l.SizeBytes);
             var finished = 0L;
             progress?.Report(new BundleProgress(0, total));
@@ -223,12 +249,169 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
             // The layers that were present need no link; a layer that was just fetched does, so a bundle with nothing missing never calls the route.
             _verified[(role, version)] = manifest;
+            _ensuredAt[key] = _clock.UtcNow;
+            RecordListed(role, manifest);
             _links.TryRemove((role, version), out _);
         }
         finally
         {
-            gate.Release();
+            if (gateHeld)
+            {
+                gate.Release();
+            }
+
+            _fetching.AddOrUpdate(key, 0, (_, count) => Math.Max(0, count - 1));
         }
+
+        // The sweep runs after the per-bundle gate is released, and only when this call downloaded at least one layer.
+        if (downloaded)
+        {
+            await TrySweepAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs one sweep if the sweep gate is free; a sweep that finds it busy is skipped, and the next download sweeps. A sweep never fails a
+    /// download: an exception other than cancellation is swallowed, and a cancelled token's <see cref="OperationCanceledException"/> is ignored.
+    /// </summary>
+    private async Task TrySweepAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.CompareExchange(ref _sweeping, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await SweepAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled download token must not leave an exception from the sweep.
+        }
+        catch (Exception)
+        {
+            // A sweep never fails a download.
+        }
+        finally
+        {
+            Volatile.Write(ref _sweeping, 0);
+        }
+    }
+
+    /// <summary>
+    /// One sweep pass: builds the sets the store needs — the digests every configured role's record lists, the digests of the manifests a run
+    /// holds or a fetch is reading, and the digests ensured within the last hour — and asks the store to sweep. The pass is skipped entirely
+    /// when any configured role has neither a record nor a manifest: knowledge of the manifests is incomplete, so deleting by digest would be a guess.
+    /// </summary>
+    private async Task SweepAsync(CancellationToken cancellationToken)
+    {
+        foreach (var role in Roles)
+        {
+            if (GetRecord(role) is null && !HasManifest(role))
+            {
+                return;
+            }
+        }
+
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var role in Roles)
+        {
+            if (GetRecord(role) is { } record)
+            {
+                foreach (var digest in record)
+                {
+                    listed.Add(digest);
+                }
+            }
+        }
+
+        var inUse = new HashSet<string>(StringComparer.Ordinal);
+        AddInUse(inUse, _inUse);
+        AddInUse(inUse, _fetching);
+
+        var grace = new HashSet<string>(StringComparer.Ordinal);
+        var now = _clock.UtcNow;
+        foreach (var key in _verified.Keys)
+        {
+            if (_ensuredAt.TryGetValue(key, out var at) && now - at < TimeSpan.FromHours(1) && _verified.TryGetValue(key, out var manifest))
+            {
+                foreach (var layer in manifest.Layers)
+                {
+                    grace.Add(layer.Sha256);
+                }
+            }
+        }
+
+        await _store.SweepAsync(_paths.Layers, listed, inUse, grace, _cacheMaxBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The digests of the manifests of every (role, version) the counter shows as active, from the verified manifests already read.</summary>
+    private void AddInUse(HashSet<string> inUse, ConcurrentDictionary<(string Role, string Version), int> counters)
+    {
+        foreach (var key in counters.Keys)
+        {
+            if (counters.TryGetValue(key, out var count) && count > 0 && _manifests.TryGetValue(key, out var manifest))
+            {
+                foreach (var layer in manifest.Layers)
+                {
+                    inUse.Add(layer.Sha256);
+                }
+            }
+        }
+    }
+
+    /// <summary>Whether any manifest is known for a role, from the verified manifests or the read ones.</summary>
+    private bool HasManifest(string role)
+    {
+        foreach (var key in _manifests.Keys)
+        {
+            if (key.Role == role)
+            {
+                return true;
+            }
+        }
+
+        foreach (var key in _verified.Keys)
+        {
+            if (key.Role == role)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The latest listed-layers record for a role: from memory, or read from disk the first time it is needed (null when there is none).</summary>
+    private IReadOnlyList<string>? GetRecord(string role)
+    {
+        if (_records.TryGetValue(role, out var digests))
+        {
+            return digests;
+        }
+
+        var record = LayerStore.ReadListedRecord(_paths.Layers, role);
+        if (record is null)
+        {
+            return null;
+        }
+
+        _records[role] = record.Digests;
+        return record.Digests;
+    }
+
+    /// <summary>Records the layers a role's manifest lists, in memory and (for a safe role name) on disk, so a restart knows what to keep.</summary>
+    private void RecordListed(string role, BundleManifest manifest)
+    {
+        var digests = manifest.Layers.Select(l => l.Sha256).ToList();
+        _records[role] = digests;
+        LayerStore.WriteListedRecord(_paths.Layers, role, manifest.Version, digests);
+    }
+
+    private void ReleaseInUse((string Role, string Version) key)
+    {
+        _inUse.AddOrUpdate(key, 0, (_, count) => Math.Max(0, count - 1));
     }
 
     /// <summary>The verified manifest of a role at a version, from the route the first time and from memory after. The links that fetched it come back too, for the first download.</summary>
@@ -305,6 +488,10 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         DeleteFolderQuietly(runFolder);
         Directory.CreateDirectory(runFolder);
         Directory.CreateDirectory(Path.Combine(runFolder, "tmp"));
+        // A run in flight keeps its layers: the sweep never deletes a digest a run holds, however old its manifest is. The count goes up as the
+        // run starts and down exactly once when its process is disposed (or as the start fails, below).
+        var inUseKey = (assignment.Runtime.Role, assignment.Runtime.Version);
+        _inUse.AddOrUpdate(inUseKey, 1, (_, count) => count + 1);
         try
         {
             var codeLayer = manifest.Layers.Single(l => l.Kind == LayerKinds.Code);
@@ -350,12 +537,13 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
             var spec = WorkerLauncher.Build(assignment, manifest, paths, new LaunchEnvironment(_platform, _proxy, null));
             spec = spec with { MemoryLimitMb = MemoryLimitFor(spec.MemoryLimitMb, _installedRamMb()) };
             var process = _sandbox.Start(spec);
-            return new RunProcess(process, runFolder);
+            return new RunProcess(process, runFolder, () => ReleaseInUse(inUseKey));
         }
         catch
         {
-            // A run that did not start leaves nothing behind, decrypted code included.
+            // A run that did not start leaves nothing behind, decrypted code included, and gives its in-flight count back.
             DeleteFolderQuietly(runFolder);
+            ReleaseInUse(inUseKey);
             throw;
         }
     }
@@ -417,11 +605,14 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     {
         private readonly IRunningProcess _process;
         private readonly string _runFolder;
+        private readonly Action? _release;
+        private int _released;
 
-        public RunProcess(IRunningProcess process, string runFolder)
+        public RunProcess(IRunningProcess process, string runFolder, Action? release)
         {
             _process = process;
             _runFolder = runFolder;
+            _release = release;
         }
 
         public Task<ProcessExit> WaitAsync(CancellationToken cancellationToken) => _process.WaitAsync(cancellationToken);
@@ -433,6 +624,10 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
             await _process.DisposeAsync().ConfigureAwait(false);
             // The run folder, decrypted code included, is deleted whatever the exit (04 section 4).
             DeleteFolderQuietly(_runFolder);
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                _release?.Invoke();
+            }
         }
     }
 

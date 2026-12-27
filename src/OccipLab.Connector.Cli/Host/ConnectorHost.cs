@@ -167,7 +167,7 @@ public sealed class ConnectorHost : IAsyncDisposable
             }
         }
 
-        var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy, runnerAccess: runnerAccess);
+        var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy, runnerAccess: runnerAccess, cacheMaxGb: config.CacheMaxGb);
         runtime.CleanUpAfterCrash();
         runtime.RunnerAccessFailed = count => log.Warning($"the runner sandbox could not be given read access to {count} folder(s) for a run");
         try
