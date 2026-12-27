@@ -44,6 +44,21 @@ public static class ScCommands
         ];
     }
 
+    /// <summary>
+    /// The environment the service process starts with. <c>sc.exe</c> cannot set one, so the installer writes it to the service's own
+    /// <c>Environment</c> registry value. It turns the .NET diagnostics off: no diagnostic port, no debugger, no profiler (#80 review, #520).
+    /// </summary>
+    public static IReadOnlyList<string> ServiceEnvironment { get; } =
+    [
+        "DOTNET_EnableDiagnostics=0",
+        "DOTNET_EnableDiagnostics_IPC=0",
+        "DOTNET_EnableDiagnostics_Debugger=0",
+        "DOTNET_EnableDiagnostics_Profiler=0",
+    ];
+
+    /// <summary>The registry key of the registered service, below <c>HKEY_LOCAL_MACHINE</c>.</summary>
+    public const string ServiceRegistryKey = @"SYSTEM\CurrentControlSet\Services\" + ServiceName;
+
     public static string[] Start() => ["start", ServiceName];
 
     public static IReadOnlyList<string[]> Uninstall() => [["stop", ServiceName], ["delete", ServiceName]];
@@ -53,8 +68,12 @@ public static class ScCommands
 /// Windows: registers the service with <c>sc.exe</c>. It needs an elevated administrator and says so in plain words when it does not have one. A failure part
 /// way through removes what was already created, so a half-registered service is never left behind.
 /// </summary>
-public sealed class ScServiceInstaller(Func<string[], CancellationToken, Task<int>>? run = null, Func<bool>? isAdministrator = null) : IServiceInstaller
+public sealed class ScServiceInstaller(
+    Func<string[], CancellationToken, Task<int>>? run = null,
+    Func<bool>? isAdministrator = null,
+    Action<IReadOnlyList<string>>? setEnvironment = null) : IServiceInstaller
 {
+    private readonly Action<IReadOnlyList<string>> _setEnvironment = setEnvironment ?? WriteServiceEnvironment;
     private readonly Func<string[], CancellationToken, Task<int>> _run = run ?? RunScAsync;
     private readonly Func<bool> _isAdministrator = isAdministrator ?? CurrentProcessIsAdministrator;
 
@@ -78,6 +97,17 @@ public sealed class ScServiceInstaller(Func<string[], CancellationToken, Task<in
 
                 throw new ServiceInstallException($"The service could not be registered (sc {commands[i][0]} answered {code}).");
             }
+        }
+
+        // The service exists now: give it its environment, and take it away again if that fails.
+        try
+        {
+            _setEnvironment(ScCommands.ServiceEnvironment);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException or InvalidOperationException)
+        {
+            await RemoveQuietlyAsync().ConfigureAwait(false);
+            throw new ServiceInstallException("The service could not be registered (its environment could not be written).");
         }
     }
 
@@ -116,6 +146,18 @@ public sealed class ScServiceInstaller(Func<string[], CancellationToken, Task<in
                 // Best effort: the original failure is what the user is told.
             }
         }
+    }
+
+    private static void WriteServiceEnvironment(IReadOnlyList<string> environment)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new InvalidOperationException("The service environment is a Windows registry value.");
+        }
+
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(ScCommands.ServiceRegistryKey, writable: true)
+            ?? throw new IOException("The service's registry key is missing.");
+        key.SetValue("Environment", environment.ToArray(), Microsoft.Win32.RegistryValueKind.MultiString);
     }
 
     private static bool CurrentProcessIsAdministrator()
