@@ -66,6 +66,39 @@ public sealed class LayerSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task A_marker_that_is_not_64_lowercase_hex_makes_the_folder_no_layer()
+    {
+        var upper = MakeLayerFolder(new string('A', 64)); // uppercase: not a digest the store writes
+        var shortOne = MakeLayerFolder(new string('b', 20)); // too short to be a sha256
+
+        var result = await Sweep();
+
+        Assert.Equal(0, result.Deleted);
+        Assert.True(Directory.Exists(upper));
+        Assert.True(Directory.Exists(shortOne));
+    }
+
+    [Fact]
+    public void A_marker_that_cannot_be_read_right_now_is_not_treated_as_no_marker_at_start_up()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // exclusive file locks are a Windows behaviour
+        }
+
+        var folder = MakeLayerFolder(Digest('c'), dataSize: 5);
+        var absent = MakeLayerFolder(Digest('d'), dataSize: 5);
+        File.Delete(Path.Combine(absent, MarkerName));
+        using (new FileStream(Path.Combine(folder, MarkerName), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            LayerStore.RemoveLeftovers(_root);
+        }
+
+        Assert.True(Directory.Exists(folder)); // the marker was only locked, so it may well be a layer
+        Assert.False(Directory.Exists(absent)); // no marker at all: a leftover
+    }
+
+    [Fact]
     public async Task An_unlisted_layer_folder_is_deleted()
     {
         var digest = Digest('a');

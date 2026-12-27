@@ -98,13 +98,16 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         Roles = roles.Distinct(StringComparer.Ordinal).ToList();
     }
 
-[GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
+    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$")]
     private static partial Regex AttemptId();
 
     public IReadOnlyCollection<string> Roles { get; }
 
     /// <summary>Called with a count (never a path) when the runner's read access could not be set as a run starts; the host logs it.</summary>
     public Action<int>? RunnerAccessFailed { get; set; }
+
+    /// <summary>Called with (bytes the layer cache still holds, the limit in bytes), never a path, when a sweep leaves the cache over <c>cache.maxGb</c> because the layers that are kept alone exceed it; the host logs it.</summary>
+    public Action<long, long>? CacheOverLimit { get; set; }
 
     /// <summary>Removes what a crash left behind: run folders under <c>runs/</c> and half-finished layers under <c>layers/</c>.</summary>
     public void CleanUpAfterCrash()
@@ -196,13 +199,23 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             gateHeld = true;
-            if (_verified.ContainsKey(key))
+            if (_verified.TryGetValue(key, out var alreadyVerified))
             {
-                _ensuredAt[key] = _clock.UtcNow; // grace time only: the record was written when the bundle was first verified
-                return; // a simultaneous call already made the bundle present
+                if (AllPresent(alreadyVerified))
+                {
+                    _ensuredAt[key] = _clock.UtcNow;
+                    RecordListed(role, alreadyVerified); // keeps this version listed (and its grace fresh) when another version was recorded since
+                    return; // a simultaneous call already made the bundle present
+                }
+
+                // A sweep (or anything else) removed a layer since this bundle was verified: what was verified is no longer there, so it is made present again.
+                _verified.TryRemove(key, out _);
+                _links.TryRemove(key, out _);
             }
 
             var (manifest, links) = await GetManifestAsync(role, version, cancellationToken).ConfigureAwait(false);
+            // From here the bundle's layers are in the grace window even if this fetch fails or is interrupted: layers it finished are not deleted as unlisted.
+            _ensuredAt[key] = _clock.UtcNow;
             if (links is not null)
             {
                 _links[(role, version)] = (links, _clock.UtcNow);
@@ -306,45 +319,83 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     /// </summary>
     private async Task SweepAsync(CancellationToken cancellationToken)
     {
-        foreach (var role in Roles)
-        {
-            if (GetRecord(role) is null && !HasManifest(role))
-            {
-                return;
-            }
-        }
-
         var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in Roles)
         {
-            if (GetRecord(role) is { } record)
+            // A role is known by its record, or by a manifest this runtime verified (its layers are listed then). A role with neither is unknown: a
+            // manifest that was only read (a presence check) says nothing about which version the machine runs, so it never counts as an empty list.
+            var record = GetRecord(role);
+            var known = record is not null;
+            if (record is not null)
             {
                 foreach (var digest in record)
                 {
                     listed.Add(digest);
                 }
             }
+
+            foreach (var (key, manifest) in _verified)
+            {
+                if (key.Role == role)
+                {
+                    known = true;
+                    AddLayers(listed, manifest);
+                }
+            }
+
+            if (!known)
+            {
+                return; // knowledge of the manifests is incomplete: deleting by digest would be a guess
+            }
+        }
+
+        // A manifest that was read but not verified (a presence check about to be followed by a download) is still never deleted from under it.
+        foreach (var manifest in _manifests.Values)
+        {
+            AddLayers(listed, manifest);
         }
 
         var inUse = new HashSet<string>(StringComparer.Ordinal);
         AddInUse(inUse, _inUse);
         AddInUse(inUse, _fetching);
 
+        var grace = GraceDigests();
+        var result = await _store.SweepAsync(_paths.Layers, listed, inUse, grace, _cacheMaxBytes, cancellationToken).ConfigureAwait(false);
+        if (_cacheMaxBytes > 0 && result.RemainingBytes > _cacheMaxBytes)
+        {
+            CacheOverLimit?.Invoke(result.RemainingBytes, _cacheMaxBytes);
+        }
+    }
+
+    private static void AddLayers(HashSet<string> digests, BundleManifest manifest)
+    {
+        foreach (var layer in manifest.Layers)
+        {
+            digests.Add(layer.Sha256);
+        }
+    }
+
+    /// <summary>
+    /// The digests of every bundle whose fetch started within the last hour, finished or not: a layer a failed or interrupted fetch completed is
+    /// kept for the hour, so the next try finds it. Taken from the manifests read (a fetch reads its manifest before it downloads).
+    /// </summary>
+    private HashSet<string> GraceDigests()
+    {
         var grace = new HashSet<string>(StringComparer.Ordinal);
         var now = _clock.UtcNow;
-        foreach (var key in _verified.Keys)
+        foreach (var (key, manifest) in _manifests)
         {
-            if (_ensuredAt.TryGetValue(key, out var at) && now - at < TimeSpan.FromHours(1) && _verified.TryGetValue(key, out var manifest))
+            if (_ensuredAt.TryGetValue(key, out var at) && now - at < TimeSpan.FromHours(1))
             {
-                foreach (var layer in manifest.Layers)
-                {
-                    grace.Add(layer.Sha256);
-                }
+                AddLayers(grace, manifest);
             }
         }
 
-        await _store.SweepAsync(_paths.Layers, listed, inUse, grace, _cacheMaxBytes, cancellationToken).ConfigureAwait(false);
+        return grace;
     }
+
+    /// <summary>Whether every layer of the manifest is still on disk: the sweep (or a person) may have removed one since the bundle was verified.</summary>
+    private bool AllPresent(BundleManifest manifest) => manifest.Layers.All(l => LayerStore.IsPresent(_paths.Layers, l));
 
     /// <summary>The digests of the manifests of every (role, version) the counter shows as active, from the verified manifests already read.</summary>
     private void AddInUse(HashSet<string> inUse, ConcurrentDictionary<(string Role, string Version), int> counters)
@@ -359,28 +410,6 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
                 }
             }
         }
-    }
-
-    /// <summary>Whether any manifest is known for a role, from the verified manifests or the read ones.</summary>
-    private bool HasManifest(string role)
-    {
-        foreach (var key in _manifests.Keys)
-        {
-            if (key.Role == role)
-            {
-                return true;
-            }
-        }
-
-        foreach (var key in _verified.Keys)
-        {
-            if (key.Role == role)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>The latest listed-layers record for a role: from memory, or read from disk the first time it is needed (null when there is none).</summary>
@@ -401,10 +430,32 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         return record.Digests;
     }
 
-    /// <summary>Records the layers a role's manifest lists, in memory and (for a safe role name) on disk, so a restart knows what to keep.</summary>
+    /// <summary>
+    /// Records the layers a role lists, in memory and (for a safe role name) on disk, so a restart knows what to keep. The record is the layers
+    /// of the manifest just verified plus the layers of the role's previous record that are still in the grace window (a bundle of this role fetched
+    /// within the last hour), so fetching an older version again (a rollback) never drops the newer one's layers from the record. A previous
+    /// layer that is no longer in grace falls out the next time a bundle of the role is recorded.
+    /// </summary>
     private void RecordListed(string role, BundleManifest manifest)
     {
         var digests = manifest.Layers.Select(l => l.Sha256).ToList();
+        if (GetRecord(role) is { } previous)
+        {
+            var grace = GraceDigests();
+            foreach (var digest in previous)
+            {
+                if (grace.Contains(digest) && !digests.Contains(digest, StringComparer.Ordinal))
+                {
+                    digests.Add(digest);
+                }
+            }
+        }
+
+        if (_records.TryGetValue(role, out var current) && current.SequenceEqual(digests, StringComparer.Ordinal))
+        {
+            return;
+        }
+
         _records[role] = digests;
         LayerStore.WriteListedRecord(_paths.Layers, role, manifest.Version, digests);
     }
@@ -472,9 +523,11 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     public async Task<IRunningProcess> StartAsync(Assignment assignment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(assignment);
-        var manifest = _verified.TryGetValue((assignment.Runtime.Role, assignment.Runtime.Version), out var verified)
-            ? verified
-            : throw new InvalidOperationException("the bundle for this assignment is not present");
+        var bundleKey = (assignment.Runtime.Role, assignment.Runtime.Version);
+        if (!_verified.ContainsKey(bundleKey))
+        {
+            throw new InvalidOperationException("the bundle for this assignment is not present");
+        }
 
         var attemptId = assignment.AttemptId;
         if (!AttemptId().IsMatch(attemptId))
@@ -483,17 +536,26 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         }
 
         var runFolder = Path.Combine(_paths.Runs, attemptId);
-        // A retry of the same attempt, or a crash that left its folder, starts from nothing: the folder is the connector's own and holds only
-        // what an earlier start of this attempt wrote (the first real run failed its retry with "the destination of a layer must be a new folder").
-        DeleteFolderQuietly(runFolder);
-        Directory.CreateDirectory(runFolder);
-        Directory.CreateDirectory(Path.Combine(runFolder, "tmp"));
-        // A run in flight keeps its layers: the sweep never deletes a digest a run holds, however old its manifest is. The count goes up as the
-        // run starts and down exactly once when its process is disposed (or as the start fails, below).
-        var inUseKey = (assignment.Runtime.Role, assignment.Runtime.Version);
+        // A run in flight keeps its layers: the sweep never deletes a digest a run holds, however old its manifest is. The count goes up before the
+        // layers are checked and down exactly once when its process is disposed (or as the start fails, below).
+        var inUseKey = bundleKey;
         _inUse.AddOrUpdate(inUseKey, 1, (_, count) => count + 1);
         try
         {
+            // A layer a sweep deleted since the bundle was verified is fetched again before the run uses it.
+            if (!_verified.TryGetValue(bundleKey, out var manifest) || !AllPresent(manifest))
+            {
+                await FetchAsync(assignment.Runtime.Role, assignment.Runtime.Version, null, cancellationToken).ConfigureAwait(false);
+                manifest = _verified.TryGetValue(bundleKey, out var again)
+                    ? again
+                    : throw new InvalidOperationException("the bundle for this assignment is not present");
+            }
+
+            // A retry of the same attempt, or a crash that left its folder, starts from nothing: the folder is the connector's own and holds only
+            // what an earlier start of this attempt wrote (the first real run failed its retry with "the destination of a layer must be a new folder").
+            DeleteFolderQuietly(runFolder);
+            Directory.CreateDirectory(runFolder);
+            Directory.CreateDirectory(Path.Combine(runFolder, "tmp"));
             var codeLayer = manifest.Layers.Single(l => l.Kind == LayerKinds.Code);
             byte[]? key = null;
             try

@@ -47,28 +47,39 @@ public sealed class LayerStore
     /// point the entry elsewhere), a folder with no marker, or a marker that does not name a digest longer than the folder's name and starting
     /// with it. The same test <see cref="GrantExisting"/> uses, so a folder the sweep treats as a layer is one the runner gets access to.
     /// </summary>
-    private static string? MarkerDigest(string folder)
+    private static string? MarkerDigest(string folder) => InspectMarker(folder).Digest;
+
+    /// <summary>What a folder's marker says: a valid digest, no marker, a marker that is not a layer's (wrong content, a reparse point, a <c>.tmp</c> folder), or one that could not be read right now.</summary>
+    private enum MarkerState { Valid, Absent, Invalid, Unreadable }
+
+    private static bool IsDigest(string value)
+    {
+        return value.Length == 64 && IsHexLower(value);
+    }
+
+    private static (MarkerState State, string? Digest) InspectMarker(string folder)
     {
         try
         {
             var info = new DirectoryInfo(folder);
             if (info.Name.EndsWith(".tmp", StringComparison.Ordinal) || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
-                return null;
+                return (MarkerState.Invalid, null);
             }
 
             var marker = Path.Combine(folder, MarkerName);
             if (!File.Exists(marker))
             {
-                return null;
+                return (MarkerState.Absent, null);
             }
 
+            // The marker's digest is used as a lock key and matched against the manifests, so only 64 lowercase hex characters starting with the folder's name count.
             var digest = File.ReadAllText(marker).Trim();
-            return digest.Length > FolderNameLength && digest.StartsWith(info.Name, StringComparison.Ordinal) ? digest : null;
+            return IsDigest(digest) && digest.StartsWith(info.Name, StringComparison.Ordinal) ? (MarkerState.Valid, digest) : (MarkerState.Invalid, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return (MarkerState.Unreadable, null);
         }
     }
 
@@ -150,16 +161,28 @@ public sealed class LayerStore
 
         if (Directory.Exists(folderPath))
         {
-            // A folder whose marker names this digest is the layer, verified and unpacked when it was made. A folder of the same short name that is
-            // not this layer is refused rather than used or overwritten.
-            var marker = Path.Combine(folderPath, MarkerName);
-            if (File.Exists(marker) && string.Equals(File.ReadAllText(marker).Trim(), layer.Sha256, StringComparison.Ordinal))
+            // A link in the layer's place is never used or followed.
+            if (IsReparsePoint(folderPath))
             {
+                throw new BundleInvalidException("a different layer already uses this layer's folder name");
+            }
+
+            var (state, digest) = InspectMarker(folderPath);
+            if (state == MarkerState.Valid && string.Equals(digest, layer.Sha256, StringComparison.Ordinal))
+            {
+                // A folder whose marker names this digest is the layer, verified and unpacked when it was made.
                 _runnerAccess?.GrantLayer(folderPath); // a layer made before the capability existed (idempotent)
                 return;
             }
 
-            throw new BundleInvalidException("a different layer already uses this layer's folder name");
+            if (state != MarkerState.Absent)
+            {
+                // A folder of the same short name that is another layer (or whose marker is unreadable) is refused rather than used or overwritten.
+                throw new BundleInvalidException("a different layer already uses this layer's folder name");
+            }
+
+            // No marker: a sweep's delete that failed halfway, or a crash. It is not a layer (IsPresent says false), so it is removed and the layer is fetched again.
+            Directory.Delete(folderPath, recursive: true);
         }
 
         await _downloader.DownloadAsync(partPath, layer, freshUrl, progress, cancellationToken).ConfigureAwait(false);
@@ -277,12 +300,14 @@ public sealed class LayerStore
         }
 
         // A sweep deletes a layer's marker before its folder, so a folder deletion that failed halfway leaves a folder named by twelve hex
-        // characters with no marker: not a layer (IsPresent says false), and safe to remove. A folder that still has its marker is a layer.
+        // characters with no marker (or a marker that is not a digest): not a layer (IsPresent says false), and safe to remove. A folder that still has its marker is a layer.
         foreach (var folder in Directory.EnumerateDirectories(layersRoot))
         {
             var name = Path.GetFileName(folder);
-            if (name.Length == FolderNameLength && IsHexLower(name) && !IsReparsePoint(folder) && MarkerDigest(folder) is null)
+            if (name.Length == FolderNameLength && IsHexLower(name) && !IsReparsePoint(folder)
+                && InspectMarker(folder).State is MarkerState.Absent or MarkerState.Invalid)
             {
+                // A marker that could not be read right now (Unreadable) is not "no marker": that folder is left for the next start.
                 DeleteFolderQuietly(folder);
             }
         }
@@ -359,7 +384,7 @@ public sealed class LayerStore
 
         if (!Directory.Exists(layersRoot))
         {
-            return new SweepResult(0, 0, 0, 0);
+            return new SweepResult(0, 0, 0);
         }
 
         var candidates = CollectCandidates(layersRoot);
@@ -370,14 +395,12 @@ public sealed class LayerStore
 
         var deleted = 0;
         var skipped = 0;
-        var freed = 0L;
 
         foreach (var candidate in deletable)
         {
             if (await DeleteLayerAsync(candidate, cancellationToken).ConfigureAwait(false))
             {
                 deleted++;
-                freed += candidate.Size;
             }
             else
             {
@@ -408,8 +431,7 @@ public sealed class LayerStore
                     if (await DeleteLayerAsync(candidate, cancellationToken).ConfigureAwait(false))
                     {
                         deleted++;
-                        freed += candidate.Size;
-                        remaining -= candidate.Size;
+                                remaining -= candidate.Size;
                     }
                     else
                     {
@@ -419,7 +441,7 @@ public sealed class LayerStore
             }
         }
 
-        return new SweepResult(deleted, freed, remaining, skipped);
+        return new SweepResult(deleted, remaining, skipped);
     }
 
     /// <summary>The direct children of <paramref name="layersRoot"/> that are layers: a layer folder with a valid marker, or a <c>{sha256}.fcl</c> code file.</summary>
@@ -699,7 +721,7 @@ public sealed class LayerStore
 }
 
 /// <summary>What one <see cref="LayerStore.SweepAsync"/> pass did: counts only, never a path.</summary>
-public sealed record SweepResult(int Deleted, long FreedBytes, long RemainingBytes, int SkippedFailed);
+public sealed record SweepResult(int Deleted, long RemainingBytes, int SkippedFailed);
 
 /// <summary>The layers a role's current manifest lists, as written to <c>{role}.listed</c> next to the layers so a restart knows what to keep.</summary>
 internal sealed record ListedRecord(string Version, IReadOnlyList<string> Digests);

@@ -284,6 +284,34 @@ public class ProcessSandboxTests
     }
 
     [Fact]
+    public void A_folder_deleted_mid_walk_does_not_discard_the_bytes_already_counted()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(scratch, "root.bin"), new byte[600_000]);
+            var gone = Directory.CreateDirectory(Path.Combine(scratch, "gone")).FullName;
+            Directory.CreateDirectory(Path.Combine(scratch, "big"));
+            File.WriteAllBytes(Path.Combine(scratch, "big", "big.bin"), new byte[600_000]);
+
+            // The worker removes a folder while it is being walked: the walk goes on with the rest and keeps the sum.
+            var over = DiskUsage.ExceedsLimit(scratch, 1_000_000, dir =>
+            {
+                if (!string.Equals(dir, scratch, StringComparison.Ordinal) && Directory.Exists(gone))
+                {
+                    Directory.Delete(gone, recursive: true);
+                }
+            });
+
+            Assert.True(over);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_missing_folder_is_not_over_the_limit_and_does_not_throw()
     {
         Assert.False(DiskUsage.ExceedsLimit(Path.Combine(Path.GetTempPath(), "occiplab-gone-" + Guid.NewGuid().ToString("N")), 10));

@@ -170,6 +170,7 @@ public sealed class ConnectorHost : IAsyncDisposable
         var runtime = new NativeWorkloadRuntime(bundles, http, keys, paths, sandbox, platform, roles, config.Proxy, runnerAccess: runnerAccess, cacheMaxGb: config.CacheMaxGb);
         runtime.CleanUpAfterCrash();
         runtime.RunnerAccessFailed = count => log.Warning($"the runner sandbox could not be given read access to {count} folder(s) for a run");
+        runtime.CacheOverLimit = (held, limit) => log.Warning($"the layers the connector keeps hold {held >> 20} MB, over the cache limit of {limit >> 20} MB; nothing more can be removed");
         try
         {
             var notGranted = runtime.GrantRunnerAccess();

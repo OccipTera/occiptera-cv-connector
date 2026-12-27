@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using OccipLab.Connector.Api;
+using OccipLab.Connector.Security;
 using OccipLab.Connector.Core.Tests.Fakes;
 using OccipLab.Connector.Platform;
 using OccipLab.Connector.Runtime.Native;
@@ -60,10 +62,18 @@ public sealed class RuntimeSweepTests : IDisposable
             layers, DateTimeOffset.UtcNow.AddMinutes(30));
     }
 
-    private NativeWorkloadRuntime NewRuntime(params string[] roles) => new(
+    private NativeWorkloadRuntime NewRuntime(params string[] roles) => NewRuntime(new NoSandbox(), roles);
+
+    private NativeWorkloadRuntime NewRuntime(IProcessSandbox sandbox, params string[] roles) => new(
         _source, new HttpClient(_blob),
         [Convert.FromBase64String(File.ReadAllText(Path.Combine(Fixture, "public-key.b64")))],
-        _paths, new NoSandbox(), "win-x64", roles, maxParallelRanges: 1, clock: new FakeClock { AutoAdvance = true });
+        _paths, sandbox, "win-x64", roles, maxParallelRanges: 1, clock: new FakeClock { AutoAdvance = true });
+
+    private static Task RunSweep(NativeWorkloadRuntime runtime) =>
+        (Task)typeof(NativeWorkloadRuntime).GetMethod("SweepAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(runtime, [CancellationToken.None])!;
+
+    private string BaseFolder() => LayerStore.FolderFor(_paths.Layers, _source.Links!.Layers.First(l => l.Kind == "base").Sha256);
 
     /// <summary>A layer folder nobody lists: named by twelve characters of its digest, the full digest in its marker.</summary>
     private string PlantLayer(string digest)
@@ -130,6 +140,77 @@ public sealed class RuntimeSweepTests : IDisposable
         Assert.True(Directory.Exists(stale));
     }
 
+    [Fact]
+    public async Task A_layer_the_sweep_removed_is_fetched_again_when_the_bundle_is_ensured_again()
+    {
+        var runtime = NewRuntime("tracking");
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        Directory.Delete(BaseFolder(), recursive: true); // what a sweep (or a person) did after the bundle was verified
+
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+
+        Assert.True(File.Exists(Path.Combine(BaseFolder(), ".layer-sha256")));
+    }
+
+    [Fact]
+    public async Task A_run_whose_layer_was_removed_after_the_bundle_was_verified_gets_it_back_before_it_starts()
+    {
+        var sandbox = new AcceptingSandbox();
+        var runtime = NewRuntime(sandbox, "tracking");
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        Directory.Delete(BaseFolder(), recursive: true);
+        var key = await File.ReadAllTextAsync(Path.Combine(Fixture, "code.key"));
+
+        await using var process = await runtime.StartAsync(
+            new Assignment("1001", "01J1ATTEMPT", "tracking.run", new RuntimeSpec("native", "tracking", "1.2.0", "aa", new Secret(key)),
+                ["GPU-1"], new RunLimits(60, 4096, 10), new Dictionary<string, string>(), new Secret("run-token-value"), 10, 30),
+            CancellationToken.None);
+
+        Assert.True(File.Exists(Path.Combine(BaseFolder(), ".layer-sha256")));
+        Assert.Single(sandbox.Specs);
+    }
+
+    [Fact]
+    public async Task A_role_with_only_a_manifest_that_was_read_is_unknown_and_nothing_is_deleted()
+    {
+        var stale = PlantLayer(new string('a', 64));
+        var runtime = NewRuntime("tracking");
+        await runtime.GetPresenceAsync("tracking", "1.2.0", CancellationToken.None); // reads the manifest, records nothing, downloads nothing
+
+        await RunSweep(runtime);
+
+        Assert.True(Directory.Exists(stale));
+    }
+
+    [Fact]
+    public async Task Layers_a_failed_fetch_finished_stay_for_the_grace_hour()
+    {
+        _blob.Files.Remove("/code.fcl"); // the last layer cannot be downloaded: the fetch fails after the base and role layers were unpacked
+        LayerStore.WriteListedRecord(_paths.Layers, "tracking", "0.9.0", [new string('f', 64)]);
+        var runtime = NewRuntime("tracking");
+        await Assert.ThrowsAnyAsync<Exception>(() => runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None));
+        Assert.True(Directory.Exists(BaseFolder()));
+
+        await RunSweep(runtime);
+
+        Assert.True(Directory.Exists(BaseFolder()));
+    }
+
+    [Fact]
+    public async Task A_folder_left_without_its_marker_is_replaced_and_the_layer_fetched()
+    {
+        var baseSha = _source.Links!.Layers.First(l => l.Kind == "base").Sha256;
+        var leftover = LayerStore.FolderFor(_paths.Layers, baseSha);
+        Directory.CreateDirectory(leftover);
+        File.WriteAllBytes(Path.Combine(leftover, "half.bin"), new byte[5]);
+        var runtime = NewRuntime("tracking");
+
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+
+        Assert.Equal(baseSha, File.ReadAllText(Path.Combine(leftover, ".layer-sha256")).Trim());
+        Assert.False(File.Exists(Path.Combine(leftover, "half.bin")));
+    }
+
     private sealed class FileHost : HttpMessageHandler
     {
         public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
@@ -160,5 +241,16 @@ public sealed class RuntimeSweepTests : IDisposable
     private sealed class NoSandbox : IProcessSandbox
     {
         public IRunningProcess Start(ProcessSpec spec) => throw new NotSupportedException("no worker is started in these tests");
+    }
+
+    private sealed class AcceptingSandbox : IProcessSandbox
+    {
+        public List<ProcessSpec> Specs { get; } = [];
+
+        public IRunningProcess Start(ProcessSpec spec)
+        {
+            Specs.Add(spec);
+            return new FakeProcess();
+        }
     }
 }
