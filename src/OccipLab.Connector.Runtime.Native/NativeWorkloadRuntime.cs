@@ -19,6 +19,9 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private const int MaxManifestBytes = 256 * 1024;
     private const int MaxSignatureBytes = 1024;
 
+    /// <summary>How long a bundle's layers are kept after they were last made present, so a role that alternates between two versions does not re-download them; cache.maxGb still bounds the cache because over-limit grace layers go oldest first.</summary>
+    private static readonly TimeSpan LayerGrace = TimeSpan.FromDays(7);
+
     /// <summary>How long the links of one request are reused (the server signs them for 30 minutes).</summary>
     private static readonly TimeSpan LinkReuse = TimeSpan.FromMinutes(20);
 
@@ -40,7 +43,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     private readonly ConcurrentDictionary<(string Role, string Version), (BundleLinks Links, DateTimeOffset At)> _links = new();
     private readonly ConcurrentDictionary<(string Role, string Version), SemaphoreSlim> _manifestGates = new();
 
-    /// <summary>When each (role, version) was last made present, for the sweep's grace window (the last hour).</summary>
+    /// <summary>When each (role, version) was last made present, for the sweep's grace window (the last seven days).</summary>
     private readonly ConcurrentDictionary<(string Role, string Version), DateTimeOffset> _ensuredAt = new();
 
     /// <summary>How many <see cref="FetchAsync"/> calls are running per (role, version): a bundle being fetched is in use.</summary>
@@ -317,13 +320,13 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
 
     /// <summary>
     /// One sweep pass: builds the sets the store needs — the digests every configured role's record lists, the digests of the manifests a run
-    /// holds or a fetch is reading, and the digests ensured within the last hour — and asks the store to sweep. The pass is skipped entirely
+    /// holds or a fetch is reading, and the digests ensured within the last seven days — and asks the store to sweep. The pass is skipped entirely
     /// when any configured role has neither a record nor a manifest: knowledge of the manifests is incomplete, so deleting by digest would be a guess.
     /// </summary>
     private async Task SweepAsync(CancellationToken cancellationToken)
     {
         // Listed is only what the machine keeps as current: per role the latest verified version, or (after a restart, before anything was
-        // verified) the role's record on disk. An older version is not listed: it falls to the grace hour, then to oldest-first deletion when the
+        // verified) the role's record on disk. An older version is not listed: it falls to the grace window, then to oldest-first deletion when the
         // cache is over its limit, and then to deletion as unlisted. A version a run or a fetch holds is protected through inUse, not listed.
         var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in Roles)
@@ -375,8 +378,8 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     }
 
     /// <summary>
-    /// The digests of every bundle whose fetch started within the last hour, finished or not: a layer a failed or interrupted fetch completed is
-    /// kept for the hour, so the next try finds it. Taken from the manifests read (a fetch reads its manifest before it downloads).
+    /// The digests of every bundle whose fetch started within the last seven days, finished or not: a layer a failed or interrupted fetch completed is
+    /// kept for the week, so the next try finds it. Taken from the manifests read (a fetch reads its manifest before it downloads).
     /// </summary>
     private HashSet<string> GraceDigests()
     {
@@ -384,7 +387,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
         var now = _clock.UtcNow;
         foreach (var (key, manifest) in _manifests)
         {
-            if (_ensuredAt.TryGetValue(key, out var at) && now - at < TimeSpan.FromHours(1))
+            if (_ensuredAt.TryGetValue(key, out var at) && now - at < LayerGrace)
             {
                 AddLayers(grace, manifest);
             }
@@ -432,7 +435,7 @@ public sealed partial class NativeWorkloadRuntime : IWorkloadRuntime, IRuntimeBu
     /// <summary>
     /// Records the layers a role lists, in memory and (for a safe role name) on disk, so a restart knows what to keep. The record is the layers
     /// of the manifest just verified plus the layers of the role's previous record that are still in the grace window (a bundle of this role fetched
-    /// within the last hour), so fetching an older version again (a rollback) never drops the newer one's layers from the record. A previous
+    /// within the last week), so fetching an older version again (a rollback) never drops the newer one's layers from the record. A previous
     /// layer that is no longer in grace falls out the next time a bundle of the role is recorded.
     /// </summary>
     private void RecordListed(string role, BundleManifest manifest)

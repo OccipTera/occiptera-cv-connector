@@ -235,7 +235,7 @@ public sealed class RuntimeSweepTests : IDisposable
     }
 
     [Fact]
-    public async Task Layers_a_failed_fetch_finished_stay_for_the_grace_hour()
+    public async Task Layers_a_failed_fetch_finished_stay_for_the_grace_window()
     {
         _blob.Files.Remove("/code.fcl"); // the last layer cannot be downloaded: the fetch fails after the base and role layers were unpacked
         LayerStore.WriteListedRecord(_paths.Layers, "tracking", "0.9.0", [new string('f', 64)]);
@@ -264,7 +264,7 @@ public sealed class RuntimeSweepTests : IDisposable
     }
 
     [Fact]
-    public async Task An_older_versions_layers_are_deleted_by_the_next_sweep_once_the_grace_hour_is_over()
+    public async Task An_older_versions_layers_are_deleted_by_the_next_sweep_once_the_grace_window_is_over()
     {
         var runtime = NewRuntime("tracking");
         var v1 = _source.Links!;
@@ -272,10 +272,10 @@ public sealed class RuntimeSweepTests : IDisposable
         var v2 = PublishVersion2();
         _source.Links = v2;
         await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
-        Assert.True(Present(v1)); // within the grace hour the older version is kept
+        Assert.True(Present(v1)); // within the grace window the older version is kept
         Assert.True(Present(v2));
 
-        ClockOf(runtime).Advance(TimeSpan.FromMinutes(61));
+        ClockOf(runtime).Advance(TimeSpan.FromDays(8));
         await RunSweep(runtime);
 
         Assert.True(Absent(v1));
@@ -307,7 +307,53 @@ public sealed class RuntimeSweepTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_in_flight_on_an_older_version_keeps_that_versions_layers_after_the_grace_hour()
+    public async Task An_older_versions_layers_are_kept_within_the_grace_window_and_deleted_after_it()
+    {
+        var runtime = NewRuntime("tracking");
+        var v1 = _source.Links!;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var v2 = PublishVersion2();
+        _source.Links = v2;
+        await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
+
+        ClockOf(runtime).Advance(TimeSpan.FromDays(2));
+        await RunSweep(runtime);
+
+        Assert.True(Present(v1)); // within the grace window the older version is kept
+        Assert.True(Present(v2));
+
+        ClockOf(runtime).Advance(TimeSpan.FromDays(6));
+        await RunSweep(runtime);
+
+        Assert.True(Absent(v1));
+        Assert.True(Present(v2));
+    }
+
+    [Fact]
+    public async Task A_role_that_alternates_between_two_versions_keeps_both_versions_layers_without_re_downloading()
+    {
+        var runtime = NewRuntime("tracking");
+        var v1 = _source.Links!;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+        var v2 = PublishVersion2();
+        _source.Links = v2;
+        await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
+
+        ClockOf(runtime).Advance(TimeSpan.FromDays(2));
+        await RunSweep(runtime);
+
+        // The second fetch of v1 finds its layers already present: the route is not called again at all (the manifest is cached in memory).
+        var requestsBefore = _source.Requests.Count;
+        _source.Links = v1;
+        await runtime.FetchAsync("tracking", "1.2.0", null, CancellationToken.None);
+
+        Assert.True(Present(v1));
+        Assert.True(Present(v2));
+        Assert.Equal(requestsBefore, _source.Requests.Count); // no route call, no layer downloads
+    }
+
+    [Fact]
+    public async Task A_run_in_flight_on_an_older_version_keeps_that_versions_layers_after_the_grace_window()
     {
         var sandbox = new AcceptingSandbox();
         var runtime = NewRuntime(sandbox, "tracking");
@@ -322,7 +368,7 @@ public sealed class RuntimeSweepTests : IDisposable
         _source.Links = v2;
         await runtime.FetchAsync("tracking", "1.3.0", null, CancellationToken.None);
 
-        ClockOf(runtime).Advance(TimeSpan.FromMinutes(61));
+        ClockOf(runtime).Advance(TimeSpan.FromDays(8));
         await RunSweep(runtime);
 
         Assert.True(Present(v1)); // the run holds v1
