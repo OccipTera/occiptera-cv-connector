@@ -19,6 +19,9 @@ public sealed record LaunchEnvironment(string Platform, string? Proxy, string? W
 /// </summary>
 public static class WorkerLauncher
 {
+    // Defence in depth: writes to the role cache and models folders sit outside the run folder, so the volume's free space is watched too.
+    public const long MinFreeDiskBytes = 5L * 1024 * 1024 * 1024;
+
     public static ProcessSpec Build(Assignment assignment, BundleManifest manifest, LaunchPaths paths, LaunchEnvironment machine)
     {
         ArgumentNullException.ThrowIfNull(assignment);
@@ -99,6 +102,9 @@ public static class WorkerLauncher
             TimeSpan.FromMinutes(assignment.Limits.MaxRuntimeMinutes),
             // The run folder is the scratch space: the sandbox ends the worker if it grows past the assignment's disk limit.
             paths.RunFolder,
-            (long)assignment.ScratchGb * 1024 * 1024 * 1024);
+            (long)assignment.ScratchGb * 1024 * 1024 * 1024,
+            // The run folder always exists while the worker runs and sits on the data volume, unlike a role cache that may not be created yet.
+            paths.RunFolder,
+            MinFreeDiskBytes);
     }
 }

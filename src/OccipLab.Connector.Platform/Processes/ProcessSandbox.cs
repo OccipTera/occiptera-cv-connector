@@ -17,6 +17,7 @@ public sealed class ProcessSandbox : IProcessSandbox
     private const double MemoryHeadroom = 1.5;
 
     private readonly TimeSpan _diskPollInterval;
+    private readonly Func<string, long?> _freeSpaceProbe;
 
     public ProcessSandbox()
         : this(TimeSpan.FromMilliseconds(500))
@@ -25,8 +26,15 @@ public sealed class ProcessSandbox : IProcessSandbox
 
     /// <param name="diskPollInterval">How often the run folder is measured against its disk limit.</param>
     public ProcessSandbox(TimeSpan diskPollInterval)
+        : this(diskPollInterval, DiskUsage.FreeBytes)
+    {
+    }
+
+    /// <param name="freeSpaceProbe">Test seam: reads the free space of a folder's volume.</param>
+    internal ProcessSandbox(TimeSpan diskPollInterval, Func<string, long?> freeSpaceProbe)
     {
         _diskPollInterval = diskPollInterval > TimeSpan.Zero ? diskPollInterval : TimeSpan.FromMilliseconds(500);
+        _freeSpaceProbe = freeSpaceProbe;
     }
 
     public IRunningProcess Start(ProcessSpec spec)
@@ -73,7 +81,7 @@ public sealed class ProcessSandbox : IProcessSandbox
                 job!.Assign(process.Handle);
             }
 
-            return new SandboxedProcess(process, job, spec, _diskPollInterval);
+            return new SandboxedProcess(process, job, spec, _diskPollInterval, _freeSpaceProbe);
         }
         catch
         {
@@ -102,7 +110,7 @@ public sealed class ProcessSandbox : IProcessSandbox
         private volatile bool _timedOut;
         private volatile bool _diskLimitExceeded;
 
-        public SandboxedProcess(Process process, WindowsJobObject? job, ProcessSpec spec, TimeSpan diskPollInterval)
+        public SandboxedProcess(Process process, WindowsJobObject? job, ProcessSpec spec, TimeSpan diskPollInterval, Func<string, long?> freeSpaceProbe)
         {
             _process = process;
             _job = job;
@@ -119,16 +127,25 @@ public sealed class ProcessSandbox : IProcessSandbox
                 });
             }
 
-            if (!string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0)
+            var watchScratch = !string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0;
+            var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
+            if (watchScratch || watchFloor)
             {
-                _ = Task.Run(() => WatchScratchAsync(spec.ScratchFolder, spec.ScratchLimitBytes, diskPollInterval, _diskWatch.Token));
+                // The baseline is read here, before the worker has had a chance to write; a null reading is replaced by the first good one later.
+                long? freeAtStart = watchFloor ? freeSpaceProbe(spec.FreeSpaceFolder!) : null;
+                _ = Task.Run(() => WatchDiskAsync(spec, diskPollInterval, freeSpaceProbe, freeAtStart, _diskWatch.Token));
             }
         }
 
-        // Measures the run folder while the worker runs and ends the worker (and what it started) when it holds more than its limit.
-        // Never throws into the run: the folder is deleted when the run ends, so any error just means "nothing to measure now".
-        private async Task WatchScratchAsync(string folder, long limitBytes, TimeSpan interval, CancellationToken token)
+        // Measures the run folder while the worker runs and ends the worker (and what it started) when it holds more than its limit, and
+        // ends it when the volume's free space falls below the floor and keeps falling. Never throws into the run: the folder is deleted
+        // when the run ends, so any error just means "nothing to measure now".
+        private async Task WatchDiskAsync(ProcessSpec spec, TimeSpan interval, Func<string, long?> freeSpaceProbe, long? freeAtStart, CancellationToken token)
         {
+            var watchScratch = !string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0;
+            var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
+            // freeAtStart is the free space at the start of the run: the floor only ends a run that is making the volume worse, not one on an
+            // already-full machine. When the first reading failed, the first good reading on a later tick becomes the baseline.
             try
             {
                 using var timer = new PeriodicTimer(interval);
@@ -139,7 +156,14 @@ public sealed class ProcessSandbox : IProcessSandbox
                         return;
                     }
 
-                    if (DiskUsage.ExceedsLimit(folder, limitBytes) && !token.IsCancellationRequested && !HasEnded())
+                    var overScratch = watchScratch && DiskUsage.ExceedsLimit(spec.ScratchFolder!, spec.ScratchLimitBytes);
+                    if (watchFloor && freeAtStart is null)
+                    {
+                        freeAtStart = freeSpaceProbe(spec.FreeSpaceFolder!);
+                    }
+
+                    var underFloor = watchFloor && freeAtStart is not null && DiskUsage.BelowFloor(spec.FreeSpaceFolder!, spec.MinFreeBytes, freeAtStart, freeSpaceProbe);
+                    if ((overScratch || underFloor) && !token.IsCancellationRequested && !HasEnded())
                     {
                         _diskLimitExceeded = true;
                         KillTree();

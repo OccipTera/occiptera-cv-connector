@@ -331,4 +331,102 @@ public class ProcessSandboxTests
         Directory.Delete(scratch, recursive: true); // as the run cleanup does
         Assert.False(Directory.Exists(scratch));
     }
+
+    [Fact]
+    public async Task A_worker_is_killed_when_the_data_volume_free_space_falls_below_the_floor_and_keeps_falling()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            // The volume looked fine when the run started; the worker's writes push it under the floor and keep pushing.
+            var calls = 0;
+            long? Probe(string _) => Interlocked.Increment(ref calls) == 1 ? 10L * 1024 * 1024 * 1024 : 1L * 1024 * 1024 * 1024;
+            var spec = Spec(SleepForAWhile()) with { FreeSpaceFolder = scratch, MinFreeBytes = 5L * 1024 * 1024 * 1024 };
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100), Probe).Start(spec);
+            var started = Stopwatch.StartNew();
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var exit = await process.WaitAsync(cancel.Token);
+            Assert.True(exit.DiskLimitExceeded);
+            Assert.False(exit.KilledByTimeout);
+            Assert.True(started.Elapsed < TimeSpan.FromSeconds(25), "the worker should have been killed within a few polls");
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_first_unreadable_volume_reading_is_replaced_by_the_first_good_one_and_the_floor_still_applies()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            // The baseline read at start fails (null); the next reading is good (10 GiB), and later ones fall below the floor.
+            var calls = 0;
+            long? Probe(string _) => Interlocked.Increment(ref calls) switch
+            {
+                1 => null,
+                2 => 10L * 1024 * 1024 * 1024,
+                _ => 1L * 1024 * 1024 * 1024,
+            };
+            var spec = Spec(SleepForAWhile()) with { FreeSpaceFolder = scratch, MinFreeBytes = 5L * 1024 * 1024 * 1024 };
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100), Probe).Start(spec);
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var exit = await process.WaitAsync(cancel.Token);
+            Assert.True(exit.DiskLimitExceeded);
+            Assert.False(exit.KilledByTimeout);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_worker_is_left_alone_when_the_data_volume_was_already_under_the_floor()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            // The machine was already under the floor and the free space does not drop: the run is not the cause, so it is not ended.
+            long? Probe(string _) => 1L * 1024 * 1024 * 1024;
+            var command = OperatingSystem.IsWindows()
+                ? ("cmd.exe", new[] { "/c", "echo small > small.txt & ping -n 3 127.0.0.1 > nul" })
+                : ("/bin/sh", new[] { "-c", "echo small > small.txt; sleep 1" });
+            var spec = Spec(command) with { FreeSpaceFolder = scratch, MinFreeBytes = 5L * 1024 * 1024 * 1024 };
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100), Probe).Start(spec);
+            var exit = await process.WaitAsync(CancellationToken.None);
+            Assert.False(exit.DiskLimitExceeded);
+            Assert.Equal(0, exit.ExitCode);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_worker_is_left_alone_when_the_floor_is_off_and_free_space_falls()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            // The floor is off (MinFreeBytes 0): even a probe that reports free space falling below 5 GiB must not end the run.
+            var calls = 0;
+            long? Probe(string _) => Interlocked.Increment(ref calls) == 1 ? 10L * 1024 * 1024 * 1024 : 1L * 1024 * 1024 * 1024;
+            var command = OperatingSystem.IsWindows()
+                ? ("cmd.exe", new[] { "/c", "echo small > small.txt & ping -n 3 127.0.0.1 > nul" })
+                : ("/bin/sh", new[] { "-c", "echo small > small.txt; sleep 1" });
+            var spec = Spec(command) with { FreeSpaceFolder = scratch, MinFreeBytes = 0 };
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100), Probe).Start(spec);
+            var exit = await process.WaitAsync(CancellationToken.None);
+            Assert.False(exit.DiskLimitExceeded);
+            Assert.Equal(0, exit.ExitCode);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
 }

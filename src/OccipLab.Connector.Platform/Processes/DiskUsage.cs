@@ -87,4 +87,57 @@ public static class DiskUsage
 
         return total > limitBytes;
     }
+
+    /// <summary>
+    /// The free space on the volume that holds <paramref name="folder"/>, in bytes, or null when it cannot be read (no folder, no such
+    /// volume, or access refused). Never throws.
+    /// </summary>
+    internal static long? FreeBytes(string folder)
+    {
+        if (string.IsNullOrEmpty(folder))
+        {
+            return null;
+        }
+
+        try
+        {
+            // The folder may not exist yet (a role cache created later): read the nearest ancestor that does, on the same volume.
+            var probe = Path.GetFullPath(folder);
+            while (!Directory.Exists(probe))
+            {
+                var parent = Path.GetDirectoryName(probe);
+                if (string.IsNullOrEmpty(parent))
+                {
+                    break;
+                }
+
+                probe = parent;
+            }
+
+            return new DriveInfo(probe).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ArgumentNullException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True when the free space on the volume that holds <paramref name="folder"/> is below <paramref name="minFreeBytes"/> and has dropped
+    /// since the run started (<paramref name="freeAtStart"/>). A machine that was already under the floor and is not dropping is left alone,
+    /// and a volume that cannot be read is never a reason to end a run.
+    /// </summary>
+    public static bool BelowFloor(string folder, long minFreeBytes, long? freeAtStart) => BelowFloor(folder, minFreeBytes, freeAtStart, FreeBytes);
+
+    /// <param name="probe">Test seam: called with the folder to read its volume's free space.</param>
+    internal static bool BelowFloor(string folder, long minFreeBytes, long? freeAtStart, Func<string, long?> probe)
+    {
+        if (minFreeBytes <= 0 || freeAtStart is null)
+        {
+            return false;
+        }
+
+        var free = probe(folder);
+        return free is not null && free < minFreeBytes && free < freeAtStart;
+    }
 }

@@ -144,6 +144,15 @@ public class WorkerLauncherTests
     }
 
     [Fact]
+    public void The_data_volume_free_space_floor_is_five_gib_on_the_run_folder()
+    {
+        var spec = Build();
+        Assert.Equal(Paths.RunFolder, spec.FreeSpaceFolder);
+        Assert.Equal(WorkerLauncher.MinFreeDiskBytes, spec.MinFreeBytes);
+        Assert.Equal(5L * 1024 * 1024 * 1024, WorkerLauncher.MinFreeDiskBytes);
+    }
+
+    [Fact]
     public void An_environment_name_outside_the_allowlist_never_reaches_the_worker()
     {
         foreach (var name in new[] { "PATH", "PYTHONPATH", "LD_PRELOAD", "CUDA_VISIBLE_DEVICES", "OCCIPLAB_RUN_DIR", "HTTPS_PROXY" })
