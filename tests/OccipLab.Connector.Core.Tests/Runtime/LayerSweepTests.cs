@@ -270,7 +270,7 @@ public sealed class LayerSweepTests : IDisposable
 
             Assert.Equal(0, result.Deleted);
             Assert.True(Directory.Exists(link), "the reparse point is never deleted");
-            Assert.True(Directory.Exists(Path.Combine(outside, digest[..LayerStore.FolderNameLength], MarkerName)), "the link is never followed");
+            Assert.True(File.Exists(Path.Combine(outside, digest[..LayerStore.FolderNameLength], MarkerName)), "the link is never followed");
         }
         finally
         {
