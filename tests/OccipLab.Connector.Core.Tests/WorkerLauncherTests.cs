@@ -144,10 +144,10 @@ public class WorkerLauncherTests
     }
 
     [Fact]
-    public void The_data_volume_free_space_floor_is_five_gib_on_the_cache_folder()
+    public void The_data_volume_free_space_floor_is_five_gib_on_the_run_folder()
     {
         var spec = Build();
-        Assert.Equal(Paths.CacheFolder, spec.FreeSpaceFolder);
+        Assert.Equal(Paths.RunFolder, spec.FreeSpaceFolder);
         Assert.Equal(WorkerLauncher.MinFreeDiskBytes, spec.MinFreeBytes);
         Assert.Equal(5L * 1024 * 1024 * 1024, WorkerLauncher.MinFreeDiskBytes);
     }

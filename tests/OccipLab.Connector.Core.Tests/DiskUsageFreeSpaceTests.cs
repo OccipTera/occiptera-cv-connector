@@ -54,4 +54,13 @@ public class DiskUsageFreeSpaceTests
         Assert.True(free > 0);
         Assert.Null(DiskUsage.FreeBytes(""));
     }
+
+    [Fact]
+    public void FreeBytes_of_a_missing_folder_reads_its_nearest_existing_ancestor()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "role-cache", "deeper");
+        var free = DiskUsage.FreeBytes(missing);
+        Assert.NotNull(free);
+        Assert.True(free > 0);
+    }
 }

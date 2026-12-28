@@ -103,7 +103,8 @@ public static class WorkerLauncher
             // The run folder is the scratch space: the sandbox ends the worker if it grows past the assignment's disk limit.
             paths.RunFolder,
             (long)assignment.ScratchGb * 1024 * 1024 * 1024,
-            paths.CacheFolder,
+            // The run folder always exists while the worker runs and sits on the data volume, unlike a role cache that may not be created yet.
+            paths.RunFolder,
             MinFreeDiskBytes);
     }
 }

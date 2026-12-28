@@ -101,7 +101,20 @@ public static class DiskUsage
 
         try
         {
-            return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+            // The folder may not exist yet (a role cache created later): read the nearest ancestor that does, on the same volume.
+            var probe = Path.GetFullPath(folder);
+            while (!Directory.Exists(probe))
+            {
+                var parent = Path.GetDirectoryName(probe);
+                if (string.IsNullOrEmpty(parent))
+                {
+                    break;
+                }
+
+                probe = parent;
+            }
+
+            return new DriveInfo(probe).AvailableFreeSpace;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ArgumentNullException)
         {

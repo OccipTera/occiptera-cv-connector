@@ -131,19 +131,21 @@ public sealed class ProcessSandbox : IProcessSandbox
             var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
             if (watchScratch || watchFloor)
             {
-                _ = Task.Run(() => WatchDiskAsync(spec, diskPollInterval, freeSpaceProbe, _diskWatch.Token));
+                // The baseline is read here, before the worker has had a chance to write; a null reading is replaced by the first good one later.
+                long? freeAtStart = watchFloor ? freeSpaceProbe(spec.FreeSpaceFolder!) : null;
+                _ = Task.Run(() => WatchDiskAsync(spec, diskPollInterval, freeSpaceProbe, freeAtStart, _diskWatch.Token));
             }
         }
 
         // Measures the run folder while the worker runs and ends the worker (and what it started) when it holds more than its limit, and
         // ends it when the volume's free space falls below the floor and keeps falling. Never throws into the run: the folder is deleted
         // when the run ends, so any error just means "nothing to measure now".
-        private async Task WatchDiskAsync(ProcessSpec spec, TimeSpan interval, Func<string, long?> freeSpaceProbe, CancellationToken token)
+        private async Task WatchDiskAsync(ProcessSpec spec, TimeSpan interval, Func<string, long?> freeSpaceProbe, long? freeAtStart, CancellationToken token)
         {
             var watchScratch = !string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0;
             var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
-            // The free space at the start of the run: the floor only ends a run that is making the volume worse, not one on an already-full machine.
-            long? freeAtStart = watchFloor ? freeSpaceProbe(spec.FreeSpaceFolder!) : null;
+            // freeAtStart is the free space at the start of the run: the floor only ends a run that is making the volume worse, not one on an
+            // already-full machine. When the first reading failed, the first good reading on a later tick becomes the baseline.
             try
             {
                 using var timer = new PeriodicTimer(interval);
@@ -155,7 +157,12 @@ public sealed class ProcessSandbox : IProcessSandbox
                     }
 
                     var overScratch = watchScratch && DiskUsage.ExceedsLimit(spec.ScratchFolder!, spec.ScratchLimitBytes);
-                    var underFloor = watchFloor && DiskUsage.BelowFloor(spec.FreeSpaceFolder!, spec.MinFreeBytes, freeAtStart, freeSpaceProbe);
+                    if (watchFloor && freeAtStart is null)
+                    {
+                        freeAtStart = freeSpaceProbe(spec.FreeSpaceFolder!);
+                    }
+
+                    var underFloor = watchFloor && freeAtStart is not null && DiskUsage.BelowFloor(spec.FreeSpaceFolder!, spec.MinFreeBytes, freeAtStart, freeSpaceProbe);
                     if ((overScratch || underFloor) && !token.IsCancellationRequested && !HasEnded())
                     {
                         _diskLimitExceeded = true;

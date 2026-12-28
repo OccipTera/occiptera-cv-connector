@@ -357,6 +357,33 @@ public class ProcessSandboxTests
     }
 
     [Fact]
+    public async Task A_first_unreadable_volume_reading_is_replaced_by_the_first_good_one_and_the_floor_still_applies()
+    {
+        var scratch = NewScratch();
+        try
+        {
+            // The baseline read at start fails (null); the next reading is good (10 GiB), and later ones fall below the floor.
+            var calls = 0;
+            long? Probe(string _) => Interlocked.Increment(ref calls) switch
+            {
+                1 => null,
+                2 => 10L * 1024 * 1024 * 1024,
+                _ => 1L * 1024 * 1024 * 1024,
+            };
+            var spec = Spec(SleepForAWhile()) with { FreeSpaceFolder = scratch, MinFreeBytes = 5L * 1024 * 1024 * 1024 };
+            await using var process = new ProcessSandbox(TimeSpan.FromMilliseconds(100), Probe).Start(spec);
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var exit = await process.WaitAsync(cancel.Token);
+            Assert.True(exit.DiskLimitExceeded);
+            Assert.False(exit.KilledByTimeout);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_worker_is_left_alone_when_the_data_volume_was_already_under_the_floor()
     {
         var scratch = NewScratch();
