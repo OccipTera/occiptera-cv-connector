@@ -325,6 +325,63 @@ public sealed class LayerSweepTests : IDisposable
         Assert.False(Directory.Exists(LayerStore.FolderFor(_root, digest)));
     }
 
+    [Fact]
+    public async Task A_protected_unlisted_layer_outside_grace_is_kept()
+    {
+        var digest = Digest('6');
+        MakeLayerFolder(digest);
+
+        var result = await _store.SweepAsync(_root, Set(), Set(), Set(), 0, CancellationToken.None, d => d == digest);
+
+        Assert.Equal(0, result.Deleted);
+        Assert.Equal(1, result.SkippedFailed);
+        Assert.True(Directory.Exists(LayerStore.FolderFor(_root, digest)));
+    }
+
+    [Fact]
+    public async Task An_unprotected_unlisted_layer_is_deleted_when_the_callback_says_false()
+    {
+        var digest = Digest('7');
+        MakeLayerFolder(digest);
+
+        var result = await _store.SweepAsync(_root, Set(), Set(), Set(), 0, CancellationToken.None, _ => false);
+
+        Assert.Equal(1, result.Deleted);
+        Assert.False(Directory.Exists(LayerStore.FolderFor(_root, digest)));
+    }
+
+    [Fact]
+    public async Task Over_the_limit_a_protected_grace_layer_survives_while_an_unprotected_one_is_dropped()
+    {
+        var oldest = Digest('8');
+        var newer = Digest('9');
+        MakeLayerFolder(oldest, dataSize: 1000, markerAge: TimeSpan.FromHours(3));
+        MakeLayerFolder(newer, dataSize: 1000, markerAge: TimeSpan.FromHours(1));
+
+        // Over the limit, the oldest grace layer would go first; it is protected, so the sweep moves on and drops the next one.
+        var result = await _store.SweepAsync(_root, Set(), Set(), Set(oldest, newer), 1500, CancellationToken.None, d => d == oldest);
+
+        Assert.Equal(1, result.Deleted);
+        Assert.True(Directory.Exists(LayerStore.FolderFor(_root, oldest)), "the protected grace layer stays");
+        Assert.False(Directory.Exists(LayerStore.FolderFor(_root, newer)), "the unprotected grace layer is dropped");
+    }
+
+    [Fact]
+    public async Task The_callback_is_asked_only_about_layers_about_to_be_deleted()
+    {
+        var listed = Digest('a');
+        var inUse = Digest('b');
+        var unlisted = Digest('c');
+        MakeLayerFolder(listed);
+        MakeLayerFolder(inUse);
+        MakeLayerFolder(unlisted);
+        var asked = new List<string>();
+
+        await _store.SweepAsync(_root, Set(listed), Set(inUse), Set(), 0, CancellationToken.None, d => { asked.Add(d); return false; });
+
+        Assert.Equal(new[] { unlisted }, asked);
+    }
+
     private static ConcurrentDictionary<string, SemaphoreSlim> LocksOf(LayerStore store) =>
         (ConcurrentDictionary<string, SemaphoreSlim>)typeof(LayerStore)
             .GetField("_locks", BindingFlags.NonPublic | BindingFlags.Instance)!
