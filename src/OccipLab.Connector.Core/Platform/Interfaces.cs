@@ -69,7 +69,9 @@ public interface IPowerRequest
 
 /// <summary>
 /// What the sandbox starts: a child process with a clean environment, and a secret written to its stdin. When <c>ScratchFolder</c> is set and
-/// <c>ScratchLimitBytes</c> is above zero, the sandbox ends the worker if that folder grows past the limit.
+/// <c>ScratchLimitBytes</c> is above zero, the sandbox ends the worker if that folder grows past the limit. When <c>FreeSpaceFolder</c> is set
+/// and <c>MinFreeBytes</c> is above zero, the sandbox also ends the worker when the free space of that folder's volume falls below the floor
+/// and keeps falling.
 /// </summary>
 public sealed record ProcessSpec(
     string Executable,
@@ -80,7 +82,9 @@ public sealed record ProcessSpec(
     int MemoryLimitMb,
     TimeSpan WallClockLimit,
     string? ScratchFolder = null,
-    long ScratchLimitBytes = 0);
+    long ScratchLimitBytes = 0,
+    string? FreeSpaceFolder = null,
+    long MinFreeBytes = 0);
 
 /// <summary>How a worker process ended.</summary>
 public sealed record ProcessExit(int ExitCode, bool KilledByTimeout, bool OutOfMemory, string OutputTail, bool DiskLimitExceeded = false);
