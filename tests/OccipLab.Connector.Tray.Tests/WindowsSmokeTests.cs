@@ -102,6 +102,7 @@ public sealed class WindowsSmokeTests
         Assert.Single(((System.Windows.Controls.Panel)shown.FindName("JobRows")).Children);
         Assert.Equal(2, ((System.Windows.Controls.Panel)shown.FindName("RuntimeRows")).Children.Count);
         Assert.Equal(Visibility.Visible, ((UIElement)shown.FindName("CardsScroll")).Visibility);
+        WriteShotIfAsked((UIElement)shown.Content, "MainWindowBusy", preference);
 
         // A second answer updates the rows in place: the same row objects, a job that ended gone.
         var firstGpuRow = ((System.Windows.Controls.Panel)shown.FindName("GpuRows")).Children[0];
@@ -182,7 +183,7 @@ public sealed class WindowsSmokeTests
         using var theme = new ThemeService(new MemoryStore(ThemePreference.Light), new FakeSystem(), ThemeResources.Apply);
 
         var brush = (SolidColorBrush)app.FindResource("Surface");
-        Assert.Equal(Color.FromRgb(0xFF, 0xFF, 0xFF), brush.Color);
+        Assert.Equal(Color.FromRgb(0xFA, 0xFA, 0xFB), brush.Color);
         foreach (var key in new[] { "ThemedWindow", "PrimaryButton", "DangerButton", "IconButton", "LinkButton", "ToggleSwitch", "StripedProgressBar", "IndeterminateProgressBar", "Card", "Pill", "NoticeBand", "InputBox" })
         {
             Assert.NotNull(app.FindResource(key));
@@ -206,7 +207,7 @@ public sealed class WindowsSmokeTests
         foreach (var preference in new[] { ThemePreference.Light, ThemePreference.Dark })
         {
             theme.SetPreference(preference);
-            var expected = preference == ThemePreference.Dark ? Color.FromRgb(0x0B, 0x10, 0x23) : Color.FromRgb(0xFF, 0xFF, 0xFF);
+            var expected = preference == ThemePreference.Dark ? Color.FromRgb(0x17, 0x18, 0x1C) : Color.FromRgb(0xFA, 0xFA, 0xFB);
             Assert.Equal(expected, ((SolidColorBrush)app.FindResource("Surface")).Color);
 
             var flyout = new TrayFlyoutWindow();
@@ -217,6 +218,11 @@ public sealed class WindowsSmokeTests
                 var flyoutContent = (UIElement)flyout.Content;
                 flyoutContent.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 Assert.True(flyoutContent.DesiredSize.Width > 300);
+                if (state == states[0])
+                {
+                    WriteShotIfAsked(flyoutContent, "TrayFlyout", preference);
+                }
+
                 Assert.Equal(view.Entries.Count(e => e.Item is not null), flyout.Rows.Count);
                 Assert.All(flyout.Rows, row => Assert.False(string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(row))));
             }
@@ -235,6 +241,7 @@ public sealed class WindowsSmokeTests
                 var content = (UIElement)window.Content;
                 content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 Assert.True(content.DesiredSize.Width > 0, window.GetType().Name);
+                WriteShotIfAsked(content, window.GetType().Name, preference);
             }
 
             DrawEveryState(theme, preference);
@@ -248,5 +255,27 @@ public sealed class WindowsSmokeTests
         var glyph = new Glyph("check", 20);
         glyph.Measure(new Size(100, 100));
         Assert.Equal(new Size(20, 20), glyph.DesiredSize);
+    }
+
+    /// <summary>With <c>TRAY_SHOTS_DIR</c> set, the picture of a window's content is written there (<c>MainWindow-dark.png</c>, ...) to compare with the mocks.</summary>
+    private static void WriteShotIfAsked(UIElement content, string name, ThemePreference preference)
+    {
+        var folder = Environment.GetEnvironmentVariable("TRAY_SHOTS_DIR");
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return;
+        }
+
+        content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = content.DesiredSize;
+        content.Arrange(new Rect(size));
+        content.UpdateLayout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        Directory.CreateDirectory(folder);
+        using var stream = File.Create(Path.Combine(folder, $"{name}-{preference.ToString().ToLowerInvariant()}.png"));
+        encoder.Save(stream);
     }
 }

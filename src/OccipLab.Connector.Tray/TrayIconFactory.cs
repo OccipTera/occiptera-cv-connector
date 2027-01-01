@@ -17,8 +17,8 @@ internal static class TrayIconFactory
     {
         [TrayIcon.NotPaired] = Color.FromArgb(107, 114, 128),
         [TrayIcon.Idle] = Color.FromArgb(22, 163, 74),
-        [TrayIcon.Busy] = Color.FromArgb(79, 93, 240),
-        [TrayIcon.Preparing] = Color.FromArgb(79, 93, 240),
+        [TrayIcon.Busy] = Color.FromArgb(53, 99, 240),
+        [TrayIcon.Preparing] = Color.FromArgb(53, 99, 240),
         [TrayIcon.Paused] = Color.FromArgb(107, 114, 128),
         [TrayIcon.NeedsAttention] = Color.FromArgb(217, 119, 6),
         [TrayIcon.ServiceNotRunning] = Color.FromArgb(220, 38, 38),
