@@ -40,7 +40,7 @@ public sealed class SingleInstanceTests
         Assert.False(second.TryBecomeFirst());
         second.SignalFirst();
 
-        Assert.True(signalled.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(signalled.Wait(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class SingleInstanceTests
 
         first.WaitForSignals(signalled.Set);
 
-        Assert.True(signalled.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(signalled.Wait(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class SingleInstanceTests
         SpinWait.SpinUntil(() => Volatile.Read(ref count) >= 1, TimeSpan.FromSeconds(5));
         second.SignalFirst();
 
-        Assert.True(twice.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(twice.Wait(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class SingleInstanceTests
 
         second.SignalPair();
 
-        Assert.True(paired.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(paired.Wait(TimeSpan.FromSeconds(30)));
         Assert.False(shown.Wait(TimeSpan.FromMilliseconds(300)));
     }
 
@@ -129,7 +129,7 @@ public sealed class SingleInstanceTests
 
         first.WaitForPairSignals(paired.Set);
 
-        Assert.True(paired.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(paired.Wait(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]

@@ -733,6 +733,11 @@ public sealed class WorkLoop : IAsyncDisposable
             return (StopReasons.Cancelled, 0);
         }
 
+        if (exit.DiskLimitExceeded)
+        {
+            return (StopReasons.DiskLimit, exit.ExitCode);
+        }
+
         if (exit.KilledByTimeout)
         {
             return (StopReasons.Timeout, exit.ExitCode);

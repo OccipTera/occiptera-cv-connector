@@ -16,6 +16,27 @@ public sealed class ProcessSandbox : IProcessSandbox
     // Headroom above the assignment's RAM limit before a process is held to it: Python and CUDA map more than they touch.
     private const double MemoryHeadroom = 1.5;
 
+    private readonly TimeSpan _diskPollInterval;
+    private readonly Func<string, long?> _freeSpaceProbe;
+
+    public ProcessSandbox()
+        : this(TimeSpan.FromMilliseconds(500))
+    {
+    }
+
+    /// <param name="diskPollInterval">How often the run folder is measured against its disk limit.</param>
+    public ProcessSandbox(TimeSpan diskPollInterval)
+        : this(diskPollInterval, DiskUsage.FreeBytes)
+    {
+    }
+
+    /// <param name="freeSpaceProbe">Test seam: reads the free space of a folder's volume.</param>
+    internal ProcessSandbox(TimeSpan diskPollInterval, Func<string, long?> freeSpaceProbe)
+    {
+        _diskPollInterval = diskPollInterval > TimeSpan.Zero ? diskPollInterval : TimeSpan.FromMilliseconds(500);
+        _freeSpaceProbe = freeSpaceProbe;
+    }
+
     public IRunningProcess Start(ProcessSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -60,7 +81,7 @@ public sealed class ProcessSandbox : IProcessSandbox
                 job!.Assign(process.Handle);
             }
 
-            return new SandboxedProcess(process, job, spec);
+            return new SandboxedProcess(process, job, spec, _diskPollInterval, _freeSpaceProbe);
         }
         catch
         {
@@ -85,9 +106,11 @@ public sealed class ProcessSandbox : IProcessSandbox
         private readonly Task _output;
         private readonly CancellationTokenSource _clock = new();
         private int _tailBytes;
-        private bool _timedOut;
+        private readonly CancellationTokenSource _diskWatch = new();
+        private volatile bool _timedOut;
+        private volatile bool _diskLimitExceeded;
 
-        public SandboxedProcess(Process process, WindowsJobObject? job, ProcessSpec spec)
+        public SandboxedProcess(Process process, WindowsJobObject? job, ProcessSpec spec, TimeSpan diskPollInterval, Func<string, long?> freeSpaceProbe)
         {
             _process = process;
             _job = job;
@@ -103,6 +126,67 @@ public sealed class ProcessSandbox : IProcessSandbox
                     KillTree();
                 });
             }
+
+            var watchScratch = !string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0;
+            var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
+            if (watchScratch || watchFloor)
+            {
+                // The baseline is read here, before the worker has had a chance to write; a null reading is replaced by the first good one later.
+                long? freeAtStart = watchFloor ? freeSpaceProbe(spec.FreeSpaceFolder!) : null;
+                _ = Task.Run(() => WatchDiskAsync(spec, diskPollInterval, freeSpaceProbe, freeAtStart, _diskWatch.Token));
+            }
+        }
+
+        // Measures the run folder while the worker runs and ends the worker (and what it started) when it holds more than its limit, and
+        // ends it when the volume's free space falls below the floor and keeps falling. Never throws into the run: the folder is deleted
+        // when the run ends, so any error just means "nothing to measure now".
+        private async Task WatchDiskAsync(ProcessSpec spec, TimeSpan interval, Func<string, long?> freeSpaceProbe, long? freeAtStart, CancellationToken token)
+        {
+            var watchScratch = !string.IsNullOrEmpty(spec.ScratchFolder) && spec.ScratchLimitBytes > 0;
+            var watchFloor = !string.IsNullOrEmpty(spec.FreeSpaceFolder) && spec.MinFreeBytes > 0;
+            // freeAtStart is the free space at the start of the run: the floor only ends a run that is making the volume worse, not one on an
+            // already-full machine. When the first reading failed, the first good reading on a later tick becomes the baseline.
+            try
+            {
+                using var timer = new PeriodicTimer(interval);
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                {
+                    if (HasEnded())
+                    {
+                        return;
+                    }
+
+                    var overScratch = watchScratch && DiskUsage.ExceedsLimit(spec.ScratchFolder!, spec.ScratchLimitBytes);
+                    if (watchFloor && freeAtStart is null)
+                    {
+                        freeAtStart = freeSpaceProbe(spec.FreeSpaceFolder!);
+                    }
+
+                    var underFloor = watchFloor && freeAtStart is not null && DiskUsage.BelowFloor(spec.FreeSpaceFolder!, spec.MinFreeBytes, freeAtStart, freeSpaceProbe);
+                    if ((overScratch || underFloor) && !token.IsCancellationRequested && !HasEnded())
+                    {
+                        _diskLimitExceeded = true;
+                        KillTree();
+                        return;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Cancelled at the end of the run, or the handle was disposed while measuring.
+            }
+        }
+
+        private bool HasEnded()
+        {
+            try
+            {
+                return _process.HasExited;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
         }
 
         public async Task<ProcessExit> WaitAsync(CancellationToken cancellationToken)
@@ -116,7 +200,7 @@ public sealed class ProcessSandbox : IProcessSandbox
                 tail = LogSanitizer.Tail(string.Join('\n', _tail));
             }
 
-            return new ProcessExit(_process.ExitCode, _timedOut, LooksLikeOutOfMemory(tail), tail);
+            return new ProcessExit(_process.ExitCode, _timedOut, LooksLikeOutOfMemory(tail), tail, _diskLimitExceeded);
         }
 
         public void KillTree()
@@ -141,11 +225,13 @@ public sealed class ProcessSandbox : IProcessSandbox
 
         public async ValueTask DisposeAsync()
         {
+            await _diskWatch.CancelAsync().ConfigureAwait(false);
             await _clock.CancelAsync().ConfigureAwait(false);
             KillTree(); // a worker never outlives its handle
             _process.Dispose();
             _job?.Dispose();
             _clock.Dispose();
+            _diskWatch.Dispose();
         }
 
         private static async Task WriteStdinAsync(Process process, Secret line)

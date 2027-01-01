@@ -109,6 +109,36 @@ public sealed class PathsAndServiceTests
     }
 
     [Fact]
+    public async Task The_service_gets_the_dotnet_diagnostics_turned_off()
+    {
+        IReadOnlyList<string>? written = null;
+        var installer = new ScServiceInstaller((_, _) => Task.FromResult(0), () => true, e => written = e);
+        var exe = OperatingSystem.IsWindows() ? @"C:\fc\fc.exe" : "/opt/fc/fc";
+
+        await installer.InstallAsync(exe, CancellationToken.None);
+
+        Assert.NotNull(written);
+        Assert.Contains("DOTNET_EnableDiagnostics=0", written);
+        Assert.Contains("DOTNET_EnableDiagnostics_IPC=0", written);
+        Assert.Contains("DOTNET_EnableDiagnostics_Debugger=0", written);
+        Assert.Contains("DOTNET_EnableDiagnostics_Profiler=0", written);
+        Assert.Equal(@"SYSTEM\CurrentControlSet\Services\OccipLabConnector", ScCommands.ServiceRegistryKey);
+    }
+
+    [Fact]
+    public async Task A_failure_writing_the_environment_removes_what_was_created()
+    {
+        var seen = new List<string>();
+        var installer = new ScServiceInstaller((args, _) => { seen.Add(args[0]); return Task.FromResult(0); }, () => true,
+            _ => throw new UnauthorizedAccessException());
+        var exe = OperatingSystem.IsWindows() ? @"C:\fc\fc.exe" : "/opt/fc/fc";
+
+        await Assert.ThrowsAsync<ServiceInstallException>(() => installer.InstallAsync(exe, CancellationToken.None));
+
+        Assert.Equal(["create", "description", "failure", "sidtype", "stop", "delete"], seen);
+    }
+
+    [Fact]
     public async Task Uninstall_tries_both_steps_even_if_the_service_is_not_running()
     {
         var seen = new List<string>();

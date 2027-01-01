@@ -313,7 +313,7 @@ public sealed class StatusCommandTests : IDisposable
         _control.Status = _control.Status with { Paired = true };
         _control.PairMessage = "That needs an administrator on this computer.";
 
-        var code = await Dispatch("pair", "ABCDEF12", "--api", "https://api.example.com");
+        var code = await Dispatch("pair", "ABCDEF12", "--dev", "--api", "https://api.example.com");
 
         Assert.Equal(ExitCodes.Failed, code);
         Assert.Contains("administrator", _streams.ErrText);
